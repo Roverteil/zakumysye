@@ -1,6 +1,8 @@
 package com.example.backrooms.world.gen;
 
 import com.example.backrooms.block.Blocks;
+import com.example.backrooms.world.gen.level0.Level0PrefabSlices;
+import com.example.backrooms.world.gen.level0.Level0PrefabSliceStamp;
 import com.example.backrooms.world.level0.Level0Log;
 import com.example.backrooms.world.level0.Level0SaveData;
 import com.mojang.serialization.Codec;
@@ -16,7 +18,6 @@ import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.block.RotatedPillarBlock;
-import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -26,7 +27,8 @@ import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
+import java.util.function.Function;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -90,13 +92,17 @@ public class Level0ChunkGenerator extends ChunkGenerator {
         Level0SaveData data = Level0SaveData.get(serverLevel);
         java.util.Map<String, Integer> phases = new java.util.HashMap<>();
         // Reads do not create entries: new cells have phase 0, which setCarvedPhase does not store.
-        carve(chunk, serverLevel.getStructureManager(), serverLevel.getSeed(), this.style,
-                roomId -> phases.computeIfAbsent(roomId, data::getPhaseOrZero),
-                level::getBlockState);
-        // Catch-up recarve needs the slice generations.
+        Function<String, Integer> phaseForRoom = roomId -> phases.computeIfAbsent(roomId, data::getPhaseOrZero);
+        Map<Level0PrefabSlices.Owner, Level0PrefabSliceStamp> slices = carve(
+                chunk, serverLevel.getStructureManager(), serverLevel.getSeed(), this.style,
+                phaseForRoom, level::getBlockState);
         long chunkLong = chunk.getPos().toLong();
-        for (java.util.Map.Entry<String, Integer> e : phases.entrySet()) {
-            data.setCarvedPhase(chunkLong, e.getKey(), e.getValue());
+        if (com.example.backrooms.config.BackroomsConfig.isModEnabled()) {
+            int cx = Math.floorDiv(chunk.getPos().getMinBlockX(), CELL);
+            int cz = Math.floorDiv(chunk.getPos().getMinBlockZ(), CELL);
+            String owner = Level0Layout.roomId(cx, cz);
+            data.setCarvedPhase(chunkLong, owner, phaseForRoom.apply(owner));
+            data.setPrefabSlices(chunkLong, slices);
         }
     }
 
@@ -104,56 +110,46 @@ public class Level0ChunkGenerator extends ChunkGenerator {
      * Carve rooms and corridors in this chunk; regen uses the same code.
      * The callback provides current phases, and writes stay inside the chunk.
      * Read connectors from 3x3 cells: tails cross boundaries, and stretch reaches face-2.
-     * The interior owner-cell gate clips large NBTs. Backing and column components
-     * are not guaranteed independent of generation order.
+     * Prefab slices use their own write bounds. Backing and column components
+     * outside the prefab are not guaranteed independent of generation order.
      * view reads world coordinates, including neighbors for hasFullBacking.
      */
 
-    public static void carve(ChunkAccess chunk, StructureTemplateManager templates, long worldSeed, String style,
-                             java.util.function.Function<String, Integer> phaseForRoom,
-                             java.util.function.Function<BlockPos, BlockState> view) {
+    public static Map<Level0PrefabSlices.Owner, Level0PrefabSliceStamp> carve(
+            ChunkAccess chunk, StructureTemplateManager templates, long worldSeed, String style,
+            Function<String, Integer> phaseForRoom, Function<BlockPos, BlockState> view) {
         if (!com.example.backrooms.config.BackroomsConfig.isModEnabled()) {
-            return; // Disabled in config: leave solid mass without rooms.
+            return Map.of();
         }
         com.example.backrooms.config.BackroomsConfig.bind(
                 com.example.backrooms.config.BackroomsConfig.levelForStyle(style));
         com.example.backrooms.config.BackroomsConfig.bindManifest(
                 com.example.backrooms.config.BackroomsConfig.manifestForStyle(style));
         try {
-            carveBound(chunk, templates, worldSeed, style, phaseForRoom, view, (ccx, ccz) -> true);
+            Level0PrefabSlices plan = prefabPlan(templates, worldSeed, phaseForRoom);
+            carveForRegen(chunk, templates, worldSeed, style, phaseForRoom, view, plan);
+            return plan.stamps(Level0PrefabSlices.Rect.chunk(chunk.getPos()));
         } finally {
             com.example.backrooms.config.BackroomsConfig.unbind();
         }
     }
 
-    /**
-     * Recarve the full interior only for {@code fullCell}; otherwise carve connectors.
-     * This protects neighboring interiors only in carveCell. The column and lamp
-     * passes still process the entire chunk.
-     */
+    public static Level0PrefabSlices prefabPlan(StructureTemplateManager templates, long seed,
+                                                Function<String, Integer> phases) {
+        return new Level0PrefabSlices(seed, phases, prefab -> prefabTemplateReady(templates, prefab));
+    }
+
+    /** Caller binds the level config and scopes block/BE writes to the actual reset region. */
     public static void carveForRegen(ChunkAccess chunk, StructureTemplateManager templates, long worldSeed,
-                                     String style,
-                                     java.util.function.Function<String, Integer> phaseForRoom,
-                                     java.util.function.Function<BlockPos, BlockState> view,
-                                     java.util.function.BiPredicate<Integer, Integer> fullCell) {
-        if (!com.example.backrooms.config.BackroomsConfig.isModEnabled()) {
-            return;
-        }
-        com.example.backrooms.config.BackroomsConfig.bind(
-                com.example.backrooms.config.BackroomsConfig.levelForStyle(style));
-        com.example.backrooms.config.BackroomsConfig.bindManifest(
-                com.example.backrooms.config.BackroomsConfig.manifestForStyle(style));
-        try {
-            carveBound(chunk, templates, worldSeed, style, phaseForRoom, view, fullCell);
-        } finally {
-            com.example.backrooms.config.BackroomsConfig.unbind();
-        }
+                                     String style, Function<String, Integer> phaseForRoom,
+                                     Function<BlockPos, BlockState> view, Level0PrefabSlices plan) {
+        plan.run(() -> carvePlanned(chunk, templates, worldSeed, style, phaseForRoom, view, plan));
     }
 
-    private static void carveBound(ChunkAccess chunk, StructureTemplateManager templates, long worldSeed, String style,
-                             java.util.function.Function<String, Integer> phaseForRoom,
-                             java.util.function.Function<BlockPos, BlockState> view,
-                             java.util.function.BiPredicate<Integer, Integer> fullCell) {
+    private static void carvePlanned(ChunkAccess chunk, StructureTemplateManager templates, long worldSeed,
+                                     String style, java.util.function.Function<String, Integer> phaseForRoom,
+                                     java.util.function.Function<BlockPos, BlockState> view,
+                                     Level0PrefabSlices plan) {
         ChunkPos cp = chunk.getPos();
         int minX = cp.getMinBlockX();
         int minZ = cp.getMinBlockZ();
@@ -162,13 +158,30 @@ public class Level0ChunkGenerator extends ChunkGenerator {
         int cellMaxX = Math.floorDiv(minX + 15, CELL);
         int cellMinZ = Math.floorDiv(minZ, CELL);
         int cellMaxZ = Math.floorDiv(minZ + 15, CELL);
+        for (int ccx = cellMinX; ccx <= cellMaxX; ccx++) {
+            for (int ccz = cellMinZ; ccz <= cellMaxZ; ccz++) {
+                if (plan.accepted(ccx, ccz) == null) {
+                    int phase = phaseForRoom.apply(Level0Layout.roomId(ccx, ccz));
+                    carveProceduralRoom(chunk, minX, minZ, worldSeed, style, phase, ccx, ccz, view);
+                }
+            }
+        }
+        Level0PrefabSlices.Rect chunkRect = Level0PrefabSlices.Rect.chunk(cp);
+        List<Level0PrefabSlices.Slice> slices = plan.intersecting(chunkRect);
+        for (Level0PrefabSlices.Slice slice : slices) {
+            placePrefabSlice(chunk, templates, minX, minZ, worldSeed, style, slice);
+        }
+        plan.protect(chunkRect, slices);
         for (int ccx = cellMinX - 1; ccx <= cellMaxX + 1; ccx++) {
             for (int ccz = cellMinZ - 1; ccz <= cellMaxZ + 1; ccz++) {
                 int phase = phaseForRoom.apply(Level0Layout.roomId(ccx, ccz));
-                carveCell(chunk, templates, minX, minZ, worldSeed, style, phase, ccx, ccz, phaseForRoom, view,
-                        fullCell);
+                int[] r = roomRectOf(worldSeed, ccx, ccz, phase);
+                plan.connectorFor(ccx, ccz);
+                connectEdges(chunk, minX, minZ, worldSeed, ccx, ccz, ccx * CELL, ccz * CELL,
+                        r[0], r[1], r[2], r[3], style, phase, phaseForRoom, view);
             }
         }
+        plan.endConnectors();
         // Place columns after carving connectors across 3x3 cells, but before lamps:
         // connectors clear air, columns add walls, and lamps see the final geometry.
         applyColumnComponents(chunk, minX, minZ, worldSeed, style,
@@ -177,150 +190,62 @@ public class Level0ChunkGenerator extends ChunkGenerator {
         placeLamps(chunk, minX, minZ, worldSeed, phaseForRoom);
     }
 
-    private static void carveCell(ChunkAccess chunk, StructureTemplateManager templates,
-                                   int minX, int minZ, long worldSeed, String style, int phase, int ccx, int ccz,
-                                   java.util.function.Function<String, Integer> phaseForRoom,
-                                   java.util.function.Function<BlockPos, BlockState> view,
-                                   java.util.function.BiPredicate<Integer, Integer> fullCell) {
-        int baseX = ccx * CELL;
-        int baseZ = ccz * CELL;
-        // Carve only connectors for cells outside this chunk or excluded by fullCell.
-        // Procedural rooms fit inside CELL, but large NBTs and their margins can extend
-        // beyond it. Keep the owner-cell gate for compatibility; it cannot place those prefabs in full.
-        if (baseX + CELL - 1 < minX || baseX > minX + 15 || baseZ + CELL - 1 < minZ || baseZ > minZ + 15
-                || !fullCell.test(ccx, ccz)) {
-            int[] r = roomRectOf(worldSeed, ccx, ccz, phase);
-            connectEdges(chunk, minX, minZ, worldSeed, ccx, ccz, baseX, baseZ,
-                    r[0], r[1], r[2], r[3], style, phase, phaseForRoom, view);
-            return;
+    private static void carveProceduralRoom(ChunkAccess chunk, int minX, int minZ, long worldSeed,
+                                            String style, int phase, int ccx, int ccz,
+                                            java.util.function.Function<BlockPos, BlockState> view) {
+        int[] r = roomRectOf(worldSeed, ccx, ccz, phase);
+        for (int wx = r[0]; wx < r[2]; wx++) {
+            for (int wz = r[1]; wz < r[3]; wz++) {
+                for (int y = WALL_MIN_Y; y <= WALL_MAX_Y; y++) {
+                    setLocal(chunk, minX, minZ, wx, wz, y, Air());
+                }
+            }
         }
-        RandomSource rng = RandomSource.create(mixSeed(worldSeed, ccx, ccz, phase));
+        applyPartitions(chunk, minX, minZ, style,
+                computePartitions(worldSeed, ccx, ccz, phase, r[0], r[1], r[2], r[3]), view);
+    }
 
-        boolean spawnCell = Math.max(Math.abs(ccx), Math.abs(ccz)) <= SPAWN_STABLE_CELLS;
-        int rx0;
-        int rz0;
-        int rx1;
-        int rz1;
-        boolean prefabPlaced = false;
-        if (spawnCell) {
-            // Spawn: clear the cell interior, leaving one-block walls.
-            for (int lx = 1; lx < CELL - 1; lx++) {
-                for (int lz = 1; lz < CELL - 1; lz++) {
-                    for (int y = WALL_MIN_Y; y <= WALL_MAX_Y; y++) {
-                        setLocal(chunk, minX, minZ, baseX + lx, baseZ + lz, y, Air());
-                    }
-                }
-            }
-            rx0 = baseX + 1;
-            rz0 = baseZ + 1;
-            rx1 = baseX + CELL - 1;
-            rz1 = baseZ + CELL - 1;
-        } else {
-            // RNG contract: always consume one nextFloat and b0, and b1 only for a selected prefab.
-            // Rarity/index use a forked stream; legacy uses pick + nextBoolean.
-            Optional<PrefabRooms.Prefab> prefab;
-            Optional<com.example.backrooms.config.StructureEntry> entry = Optional.empty();
-            Rotation rotation;
-            if (cfg().prefabNewChance) {
-                float f = rng.nextFloat();
-                prefab = resolvePrefabCell(worldSeed, ccx, ccz, phase, f);
-                if (prefab.isPresent()) {
-                    // A resolved prefab has a manifest entry: the same resolver already checked the tall gate and registry.
-                    entry = resolvePrefabEntry(worldSeed, ccx, ccz, phase, f);
-                }
-                boolean b0 = rng.nextBoolean();
-                if (prefab.isPresent()) {
-                    boolean b1 = rng.nextBoolean();
-                    rotation = PrefabRooms.rotationFromBits(b0, b1);
-                } else {
-                    rotation = PrefabRooms.rotationLegacy(b0); // Unused; keep the stream in sync.
-                }
-            } else {
-                prefab = PrefabRooms.pick(rng);
-                rotation = PrefabRooms.rotationLegacy(rng.nextBoolean());
-            }
-            if (prefab.isPresent() && prefabTemplateReady(templates, prefab.get())
-                    && !isPrefabOvercap(prefab.get(), rotation, ccx, ccz)) {
-                prefabPlaced = true;
-                int[] footprint = centeredPrefabFootprint(baseX, baseZ, rotatedSize(prefab.get(), rotation));
-                rx0 = footprint[0];
-                rz0 = footprint[1];
-                rx1 = footprint[2];
-                rz1 = footprint[3];
-                // H is the declared height or sizeY; extra is the height above the NBT.
-                int[] hp = heightPartsOf(worldSeed, ccx, ccz, phase);
-                int h = hp != null ? hp[0] : prefab.get().sizeY();
-                int extra = hp != null ? Math.max(0, hp[0] - hp[1]) : 0;
-                boolean paletteSwap = entry.map(se -> se.palette).orElse(true);
-                // Tall towers and prefabs with extra height (E>0) need an upper shaft
-                // so the base ceiling and cap do not block the top.
-                boolean shafted = cfg().prefabTallShaft && (prefab.get().tall() || extra > 0);
-                // Depth cuts through the mass to the NBT; hole+depth would cut through its interior (warn below).
-                int depth = depthPartsOf(worldSeed, ccx, ccz, phase);
-                boolean deepShafted = depth > 0;
-                // Lift offsets the origin after depth; 0 keeps the base height.
-                int lift = liftPartsOf(worldSeed, ccx, ccz, phase);
-                int originY = FLOOR_Y - (deepShafted ? depth : 0) + lift;
-                if (cfg().prefabClearFirst) {
-                    // Clear before placing NBT, or the template walls would be removed.
-                    clearPrefabSurroundings(chunk, minX, minZ, rx0, rz0, rx1, rz1);
-                }
-                // Cut openings before placing NBT to preserve its columns and lower blocks.
-                if (shafted) {
-                    cutTallOpening(chunk, minX, minZ, rx0, rz0, rx1, rz1);
-                }
-                if (deepShafted) {
-                    if (prefab.get().hole()) {
-                        warnHoleDepth(entry.map(se -> se.id).orElse("?"));
-                    }
-                    cutBottomOpening(chunk, minX, minZ, rx0, rz0, rx1, rz1);
-                }
-                tryPlacePrefab(chunk, templates, minX, minZ, worldSeed, style,
-                        prefab.get(), rotation, rx0, rz0, paletteSwap, originY);
-                if (shafted) {
-                    // Top follows H+lift; the shell still joins the base at CEIL_Y/CAP_Y.
-                    buildTallCasing(chunk, minX, minZ, style, rx0, rz0, rx1, rz1, h, lift);
-                }
-                if (deepShafted) {
-                    // Bottom follows depth and lift; the shell meets UNDER_FLOOR_Y at the top.
-                    buildBottomCasing(chunk, minX, minZ, style, rx0, rz0, rx1, rz1, depth, lift);
-                }
-                if (cfg().prefabTallShaft && cfg().prefabAirPlace && extra > 0) {
-                    // Clear above the NBT up to H+lift across the exact planned footprint.
-                    clearUpperAir(chunk, minX, minZ, rx0, rz0, rx1, rz1,
-                            originY, prefab.get().sizeY(), h, lift);
-                }
-                if (!cfg().prefabClearFirst) {
-                    // Config-backed legacy order: clearing after NBT removes its walls.
-                    clearPrefabSurroundings(chunk, minX, minZ, rx0, rz0, rx1, rz1);
-                }
-            } else {
-                // Rooms of size 12–24 and wide corridor halls (see buildConnector).
-                int mx = 2 + rng.nextInt(4);
-                int mz = 2 + rng.nextInt(4);
-                int w = Math.min(12 + rng.nextInt(13), CELL - mx - 2);
-                int d = Math.min(12 + rng.nextInt(13), CELL - mz - 2);
-                rx0 = baseX + mx;
-                rz0 = baseZ + mz;
-                rx1 = rx0 + w;
-                rz1 = rz0 + d;
-                for (int wx = rx0; wx < rx1; wx++) {
-                    for (int wz = rz0; wz < rz1; wz++) {
-                        for (int y = WALL_MIN_Y; y <= WALL_MAX_Y; y++) {
-                            setLocal(chunk, minX, minZ, wx, wz, y, Air());
-                        }
-                    }
-                }
-            }
+    private static void placePrefabSlice(ChunkAccess chunk, StructureTemplateManager templates,
+                                         int minX, int minZ, long seed, String style,
+                                         Level0PrefabSlices.Slice slice) {
+        int x = slice.owner().x();
+        int z = slice.owner().z();
+        int phase = slice.phase();
+        var prefab = slice.prefab();
+        var f = slice.footprint();
+        int[] hp = heightPartsOf(seed, x, z, phase);
+        int h = hp != null ? hp[0] : prefab.sizeY();
+        int extra = hp != null ? Math.max(0, hp[0] - hp[1]) : 0;
+        int depth = depthPartsOf(seed, x, z, phase);
+        int lift = liftPartsOf(seed, x, z, phase);
+        int originY = FLOOR_Y - depth + lift;
+        boolean shafted = cfg().prefabTallShaft && (prefab.tall() || extra > 0);
+        if (cfg().prefabClearFirst) {
+            clearPrefabSurroundings(chunk, minX, minZ, f.x0(), f.z0(), f.x1(), f.z1());
         }
-        // Place procedural/spawn partitions before connectors carve air through them.
-        if (!prefabPlaced) {
-            PartitionLayout pl = computePartitions(worldSeed, ccx, ccz, phase, rx0, rz0, rx1, rz1);
-            applyPartitions(chunk, minX, minZ, style, pl, view);
+        if (shafted) {
+            cutTallOpening(chunk, minX, minZ, f.x0(), f.z0(), f.x1(), f.z1());
         }
-        // Shared slots, 3x4 passages, and a dogleg when needed, including at spawn.
-        connectEdges(chunk, minX, minZ, worldSeed, ccx, ccz, baseX, baseZ,
-                rx0, rz0, rx1, rz1, style, phase, phaseForRoom, view);
+        if (depth > 0) {
+            if (prefab.hole()) {
+                warnHoleDepth(PrefabRooms.shortId(prefab));
+            }
+            cutBottomOpening(chunk, minX, minZ, f.x0(), f.z0(), f.x1(), f.z1());
+        }
+        tryPlacePrefab(chunk, templates, minX, minZ, seed, style, prefab, slice.rotation(),
+                f.x0(), f.z0(), slice.paletteSwap(), originY);
+        if (shafted) {
+            buildTallCasing(chunk, minX, minZ, style, f.x0(), f.z0(), f.x1(), f.z1(), h, lift);
+        }
+        if (depth > 0) {
+            buildBottomCasing(chunk, minX, minZ, style, f.x0(), f.z0(), f.x1(), f.z1(), depth, lift);
+        }
+        if (cfg().prefabTallShaft && cfg().prefabAirPlace && extra > 0) {
+            clearUpperAir(chunk, minX, minZ, f.x0(), f.z0(), f.x1(), f.z1(), originY, prefab.sizeY(), h, lift);
+        }
+        if (!cfg().prefabClearFirst) {
+            clearPrefabSurroundings(chunk, minX, minZ, f.x0(), f.z0(), f.x1(), f.z1());
+        }
     }
 
     /**

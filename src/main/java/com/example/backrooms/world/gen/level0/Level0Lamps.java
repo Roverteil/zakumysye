@@ -300,7 +300,10 @@ public final class Level0Lamps {
      * Contents match deterministic makeLampBE, so the write is idempotent.
      */
     static void writeLampState(ChunkAccess chunk, int minX, int minZ, long worldSeed,
-                               int wx, int y, int wz, BlockState want) {
+                                int wx, int y, int wz, BlockState want) {
+        if (!Level0BlockOps.permitsWrite(wx, wz)) {
+            return;
+        }
         setLocal(chunk, minX, minZ, wx, wz, y, want);
         net.minecraft.world.level.block.entity.BlockEntity be = makeLampBE(want, worldSeed, wx, y, wz);
         if (be != null) {

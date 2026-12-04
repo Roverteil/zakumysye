@@ -3,6 +3,8 @@ package com.example.backrooms.world.level0;
 import com.example.backrooms.block.RealityAnchorBlock;
 import com.example.backrooms.block.entity.LampBlockEntity;
 import com.example.backrooms.block.entity.RealityAnchorBlockEntity;
+import com.example.backrooms.config.BackroomsConfig;
+import com.example.backrooms.config.LevelConfig;
 import com.example.backrooms.world.ModDimensions;
 import com.example.backrooms.world.gen.Level0ChunkGenerator;
 import com.example.backrooms.world.gen.Level0Layout;
@@ -10,6 +12,10 @@ import com.example.backrooms.world.gen.level0.Level0BlockOps;
 import com.example.backrooms.world.gen.level0.Level0CellMath;
 import com.example.backrooms.world.gen.level0.Level0Constants;
 import com.example.backrooms.world.gen.level0.Level0Prefabs;
+import com.example.backrooms.world.gen.level0.Level0PrefabSlices;
+import com.example.backrooms.world.gen.level0.Level0PrefabSlices.Owner;
+import com.example.backrooms.world.gen.level0.Level0PrefabSlices.Rect;
+import com.example.backrooms.world.gen.level0.Level0PrefabSliceStamp;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -28,6 +34,11 @@ import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.server.ServerLifecycleHooks;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
 
 /**
  * Level 0 instability regenerates rooms out of players' sight.
@@ -135,14 +146,28 @@ public class Level0Instability {
         }
     }
 
-    /** Bound work by loaded owner chunks, never by all SavedData carved entries. */
+    /** Check the bounded neighborhood, including protruding prefab slices. */
     static boolean deferStaleOwners(ServerLevel level, Level0SaveData data, int ccx, int ccz, int phase) {
-        String room = Level0Layout.roomId(ccx, ccz);
+        Owner owner = new Owner(ccx, ccz);
         boolean stale = false;
-        for (long cl : Level0Layout.chunksForCell(ccx, ccz)) {
-            if (level.getChunk(ChunkPos.getX(cl), ChunkPos.getZ(cl), ChunkStatus.FULL, false) instanceof LevelChunk) {
-                stale |= Level0CatchupProgress.deferIfStale(data.getCarvedPhase(cl, room), phase,
-                        () -> deferCatchup(level, cl));
+        if (phase == 0) return false;
+        var transition = transition(level, data, level.getSeed(), owner, phase - 1, phase);
+        var bounds = transition.impact();
+        for (int x = Math.floorDiv(bounds.x0(), 16); x <= Math.floorDiv(bounds.x1() - 1, 16); x++) {
+            for (int z = Math.floorDiv(bounds.z0(), 16); z <= Math.floorDiv(bounds.z1() - 1, 16); z++) {
+                if (!(level.getChunk(x, z, ChunkStatus.FULL, false) instanceof LevelChunk chunk)) continue;
+                long cl = chunk.getPos().toLong();
+                Rect rect = Rect.chunk(chunk.getPos());
+                var previous = data.getPrefabSlices(cl);
+                var stamped = previous.get(owner);
+                if ((Level0SliceRegen.owner(chunk.getPos()).equals(owner)
+                        && data.getCarvedPhase(cl, owner.id()) < phase)
+                        || (stamped != null && stamped.phase() < phase)
+                        || (data.tracksPrefabSlices(cl) && transition.changed(rect)
+                        && !previous.equals(transition.after().stamps(rect)))) {
+                    deferCatchup(level, cl);
+                    stale = true;
+                }
             }
         }
         return stale;
@@ -156,35 +181,51 @@ public class Level0Instability {
         String style = ModDimensions.styleFor(level.dimension());
         if (style == null) return true;
         Level0SaveData data = Level0SaveData.get(level);
-        ChunkPos cp = chunk.getPos();
         com.example.backrooms.config.BackroomsConfig.bind(
                 com.example.backrooms.config.BackroomsConfig.levelForDimension(level.dimension()));
         com.example.backrooms.config.BackroomsConfig.bindManifest(
                 com.example.backrooms.config.BackroomsConfig.manifestForDimension(level.dimension()));
         try {
-            boolean complete = true;
-            for (int cx = Math.floorDiv(cp.getMinBlockX(), Level0Constants.CELL);
-                 cx <= Math.floorDiv(cp.getMaxBlockX(), Level0Constants.CELL); cx++) {
-                for (int cz = Math.floorDiv(cp.getMinBlockZ(), Level0Constants.CELL);
-                     cz <= Math.floorDiv(cp.getMaxBlockZ(), Level0Constants.CELL); cz++) {
-                    if (Level0Layout.isSpawnCell(cx, cz)) continue;
-                    complete &= catchupOwner(level, data, cl, cx, cz, style);
-                }
-            }
-            return complete;
+            return catchupSlice(level, data, chunk, style);
         } finally {
             com.example.backrooms.config.BackroomsConfig.unbind();
         }
     }
 
-    private static boolean catchupOwner(ServerLevel level, Level0SaveData data, long cl,
-                                        int ccx, int ccz, String style) {
-        String room = Level0Layout.roomId(ccx, ccz);
+    private static boolean catchupSlice(ServerLevel level, Level0SaveData data, LevelChunk chunk, String style) {
+        ChunkPos cp = chunk.getPos();
+        Owner owner = Level0SliceRegen.owner(cp);
+        if (Level0Layout.isSpawnCell(owner.x(), owner.z())) return true;
+        long cl = cp.toLong();
         long seed = level.getSeed();
-        return Level0CatchupProgress.attempt(() -> data.getCarvedPhase(cl, room),
-                () -> data.getPhaseOrZero(room),
-                (oldPhase, newPhase) -> isFootprintFree(level, ccx, ccz, data, seed, oldPhase, newPhase),
-                (oldPhase, newPhase) -> resetAndRecarve(level, data, seed, style, ccx, ccz, oldPhase));
+        Function<String, Integer> phases = phaseSnapshot(data);
+        int oldPhase = data.getCarvedPhase(cl, owner.id());
+        int phase = phases.apply(owner.id());
+        boolean staleOwner = oldPhase < phase;
+        Rect rect = Rect.chunk(cp);
+        var previous = data.getPrefabSlices(cl);
+        if (!staleOwner && previous.isEmpty()
+                && Level0PrefabSlices.possibleOwners(rect.expanded(2 * Level0PrefabSlices.reach())).stream()
+                .noneMatch(other -> phases.apply(other.id()) > 0)) return true;
+
+        var plan = Level0ChunkGenerator.prefabPlan(level.getStructureManager(), seed, phases);
+        var desired = plan.stamps(rect);
+        if (!staleOwner && previous.equals(desired)) return true;
+        if (!staleOwner && !data.tracksPrefabSlices(cl) && desired.equals(
+                Level0ChunkGenerator.prefabPlan(level.getStructureManager(), seed, ignored -> 0).stamps(rect))) {
+            return true; // An untouched legacy slice is not evidence that phase zero was erased.
+        }
+        var bounds = Level0SliceRegen.bounds(rect);
+        if (isWriteSetFrozen(data, bounds)) return false;
+        for (Player player : level.players()) {
+            if (Level0RegenPlayerPolicy.blocksCatchup(player.getX(), player.getZ(),
+                    BackroomsConfig.current().regenPlayerNear, bounds)) return false;
+        }
+        if (!data.tracksPrefabSlices(cl)) previous = withLegacyOwner(previous, seed, owner, oldPhase);
+        recarveSlice(level, data, chunk, seed, style, phases, plan,
+                previous, desired, staleOwner ? rect : null);
+        if (staleOwner) Level0RegenBookkeeping.completed(data, cp.x, cp.z, owner.x(), owner.z(), oldPhase, phase);
+        return true;
     }
 
     @SubscribeEvent
@@ -250,6 +291,8 @@ public class Level0Instability {
         int cellMinZ = Math.floorDiv(cp.getMinBlockZ(), Level0Constants.CELL);
         int cellMaxZ = Math.floorDiv(cp.getMinBlockZ() + 15, Level0Constants.CELL);
 
+        boolean caughtUp = catchupSlice(level, data, chunk, ModDimensions.styleFor(level.dimension()));
+        if (!caughtUp) deferCatchup(level, chunkLong);
         for (int ccx = cellMinX; ccx <= cellMaxX; ccx++) {
             for (int ccz = cellMinZ; ccz <= cellMaxZ; ccz++) {
                 if (Level0Layout.isSpawnCell(ccx, ccz)) {
@@ -259,15 +302,7 @@ public class Level0Instability {
                 // Read-only: a pristine room's first bump belongs to the scheduler.
                 Level0SaveData.RoomState rs = data.peekRoom(roomId);
                 int phase = rs != null ? rs.phase : 0;
-                // New chunks record the phases actually used by decoration. The room
-                // may have bumped between decoration and this queued load handler.
-                int carved = data.getCarvedPhase(chunkLong, roomId);
-
-                if (carved < phase) {
-                    if (!catchupOwner(level, data, chunkLong, ccx, ccz, ModDimensions.styleFor(level.dimension()))) {
-                        deferCatchup(level, chunkLong);
-                    }
-                } else if (!isNewChunk && rs != null && now >= rs.nextEligible
+                if (caughtUp && !isNewChunk && rs != null && now >= rs.nextEligible
                         // Optional legacy load bump; normally only the scheduler bumps.
                         && com.example.backrooms.config.BackroomsConfig.current().regenLoadBump
                         && !deferStaleOwners(level, data, ccx, ccz, phase)
@@ -285,164 +320,139 @@ public class Level0Instability {
         }
     }
 
-    /**
-     * Reset and recarve the room footprint. Fill the reset bounds (the cell
-     * expanded by {@code resetMargin}, plus the old and new footprints) with
-     * base blocks to clear old geometry, then carve each room at its own phase.
-     * Only loaded chunks are edited. Unloaded chunks catch up on Load; loaded
-     * slices at a different old phase go through the bounded retry queue.
-     * In-place edits do not fire Load events. Regeneration removes builds in
-     * the reset area; anchors still block bumps.
-     * {@code oldPhase} is the phase before the bump or catch-up. Base fill only
-     * reaches y=0..CAP_Y, so the part of a tall tower above it is cleared separately.
-     * The scheduler and debug force-bump both use this path.
-     */
+    private static Function<String, Integer> phaseSnapshot(Level0SaveData data) {
+        Map<String, Integer> cache = new HashMap<>();
+        return id -> cache.computeIfAbsent(id, data::getPhaseOrZero);
+    }
+
+    private record Transition(Level0PrefabSlices before, Level0PrefabSlices after,
+                              Function<String, Integer> phases, Rect ordinary, Rect impact) {
+        boolean changed(Rect chunk) {
+            return !before.stamps(chunk).equals(after.stamps(chunk));
+        }
+    }
+
+    private static Transition transition(ServerLevel level, Level0SaveData data, long seed,
+                                         Owner target, int oldPhase, int newPhase) {
+        var snapshot = phaseSnapshot(data);
+        String id = target.id();
+        Function<String, Integer> phases = key -> id.equals(key) ? newPhase : snapshot.apply(key);
+        var before = Level0ChunkGenerator.prefabPlan(level.getStructureManager(), seed,
+                key -> id.equals(key) ? oldPhase : snapshot.apply(key));
+        var after = Level0ChunkGenerator.prefabPlan(level.getStructureManager(), seed, phases);
+        int margin = BackroomsConfig.current().regenResetMargin;
+        return new Transition(before, after, phases, Rect.cell(target).expanded(margin),
+                Level0SliceRegen.impact(target, margin, before, after));
+    }
+
+    /** A pre-slice world only wrote the prefab inside its geometric owner. */
+    private static Map<Owner, Level0PrefabSliceStamp> withLegacyOwner(
+            Map<Owner, Level0PrefabSliceStamp> stamps, long seed, Owner owner, int phase) {
+        if (stamps.containsKey(owner)) return stamps;
+        var fp = Level0Prefabs.prefabFootprintOf(seed, owner.x(), owner.z(), phase);
+        if (fp == null) return stamps;
+        var rect = new Rect(fp[0], fp[1], fp[2], fp[3]).expanded(Level0PrefabSlices.WRITE_MARGIN)
+                .intersection(Rect.cell(owner));
+        var previous = new HashMap<>(stamps);
+        previous.put(owner, new Level0PrefabSliceStamp(owner, phase, rect,
+                Level0Prefabs.prefabLowYOf(seed, owner.x(), owner.z(), phase),
+                Level0Prefabs.prefabTopYOf(seed, owner.x(), owner.z(), phase)));
+        return previous;
+    }
+
+    /** Apply a bump only to loaded slices. Unloaded slices reconcile on load. */
     static void resetAndRecarve(ServerLevel level, Level0SaveData data,
-                                  long seed, String style, int ccx, int ccz, int oldPhase) {
-        com.example.backrooms.config.LevelConfig rcfg =
-                com.example.backrooms.config.BackroomsConfig.levelForDimension(level.dimension());
-        // Footprints and height helpers outside carve() need the same config/manifest.
-        com.example.backrooms.config.BackroomsConfig.bind(rcfg);
-        com.example.backrooms.config.BackroomsConfig.bindManifest(
-                com.example.backrooms.config.BackroomsConfig.manifestForDimension(level.dimension()));
-        try {
-        int[] oldFpAll = Level0Prefabs.prefabFootprintOf(seed, ccx, ccz, oldPhase);
-        // Memoize the phases actually passed to this carve, not a later readback.
-        java.util.Map<String, Integer> usedPhases = new java.util.HashMap<>();
-        java.util.function.Function<String, Integer> phases =
-                id -> usedPhases.computeIfAbsent(id, data::getPhaseOrZero);
-        int newPhase = phases.apply(Level0Layout.roomId(ccx, ccz));
-        // Include tall geometry in the client resync so sections above CAP_Y
-        // do not retain floating columns or gaps where a tower should be.
-        int topOld = Level0Prefabs.prefabTopYOf(seed, ccx, ccz, oldPhase);
-        int topNew = Level0Prefabs.prefabTopYOf(seed, ccx, ccz, newPhase);
-        int yTop = Math.max(Level0Constants.CAP_Y, Math.max(topOld, topNew));
-        // Mirror yTop below the floor: resync shafts down to the void and deep
-        // prefab sections so clients do not see old fill instead of shafts or basements.
-        // Code-defined prefabs start at FLOOR_Y.
-        int yBot = Math.min(Level0Constants.FLOOR_Y, Math.min(
-                Level0Prefabs.prefabLowYOf(seed, ccx, ccz, oldPhase),
-                Level0Prefabs.prefabLowYOf(seed, ccx, ccz, newPhase)));
-        // Find the old tall footprint while the outer config binding is active.
-        int[] oldFp = topOld > Level0Constants.CAP_Y
-                ? Level0Prefabs.prefabFootprintOf(seed, ccx, ccz, oldPhase) : null;
-        int[] newFpAll = Level0Prefabs.prefabFootprintOf(seed, ccx, ccz, newPhase);
-        Level0RegenGeometry.Bounds bounds = Level0RegenGeometry.resetBounds(ccx, ccz,
-                Level0Constants.CELL, rcfg.regenResetMargin, oldFpAll, newFpAll);
-        int qx0 = bounds.x0();
-        int qx1 = bounds.x1();
-        int qz0 = bounds.z0();
-        int qz1 = bounds.z1();
-        // TPS optimization: only deep or hole phases (yBot < FLOOR_Y) need base
-        // fill at y=0..30. Otherwise, fill only the playable range (31..37),
-        // skipping reads and writes in deep layers and preserving player edits
-        // below the floor. Set regen.splitMass=false to disable this optimization.
-        boolean splitMass = rcfg.regenSplitMass;
-        boolean dirtyResync = rcfg.regenDirtyResync;
-        boolean needsDeep = yBot < Level0Constants.FLOOR_Y;
-        java.util.List<Long> dirtyChunkList = dirtyResync ? new java.util.ArrayList<>() : null;
-        boolean anyDirty = false;
-        for (int chx = Math.floorDiv(qx0, 16); chx <= Math.floorDiv(qx1, 16); chx++) {
-            for (int chz = Math.floorDiv(qz0, 16); chz <= Math.floorDiv(qz1, 16); chz++) {
-                ChunkAccess chunkAccess = level.getChunk(chx, chz, ChunkStatus.FULL, false);
-                if (!(chunkAccess instanceof LevelChunk chunk)) {
-                    continue; // unloaded chunks catch up on load
-                }
-                String target = Level0Layout.roomId(ccx, ccz);
-                boolean ownerSlice = Level0RegenBookkeeping.ownerSlice(chx, chz, ccx, ccz);
-                if (ownerSlice && data.getCarvedPhase(chunk.getPos().toLong(), target) != oldPhase) {
-                    // A different old phase needs its own reset footprint/top.
-                    // Already-current slices need no retry; stale ones must not
-                    // wait forever for an unload/reload to make progress.
-                    Level0CatchupProgress.deferIfStale(data.getCarvedPhase(chunk.getPos().toLong(), target), newPhase,
-                            () -> deferCatchup(level, chunk.getPos().toLong()));
+                                long seed, String style, int ccx, int ccz, int oldPhase) {
+        Owner target = new Owner(ccx, ccz);
+        int newPhase = data.getPhaseOrZero(target.id());
+        var change = transition(level, data, seed, target, oldPhase, newPhase);
+        Rect bounds = change.impact();
+        for (int x = Math.floorDiv(bounds.x0(), 16); x <= Math.floorDiv(bounds.x1() - 1, 16); x++) {
+            for (int z = Math.floorDiv(bounds.z0(), 16); z <= Math.floorDiv(bounds.z1() - 1, 16); z++) {
+                if (!(level.getChunk(x, z, ChunkStatus.FULL, false) instanceof LevelChunk chunk)) continue;
+                ChunkPos cp = chunk.getPos();
+                Owner owner = Level0SliceRegen.owner(cp);
+                if (Level0Layout.isSpawnCell(owner.x(), owner.z())) continue;
+                Rect rect = Rect.chunk(cp);
+                boolean own = owner.equals(target);
+                Rect ordinary = change.ordinary().intersects(rect) ? change.ordinary() : null;
+                if (ordinary == null && !change.changed(rect)) continue;
+                long cl = cp.toLong();
+                int carved = data.getCarvedPhase(cl, owner.id());
+                if (carved != (own ? oldPhase : change.phases().apply(owner.id()))) {
+                    if (carved < change.phases().apply(owner.id())) deferCatchup(level, cl);
                     continue;
                 }
-                Level0BlockOps.beginTracking();
-                Level0BlockOps.DirtyBox box;
-                try {
-                    if (oldFp != null) {
-                        // Clear high parts before restoring CEIL/CAP mass.
-                        clearPrefabTop(chunk, oldFp, topOld);
-                    }
-                    if (rcfg.regenReset || oldFp != null) {
-                        // Even reset=false must restore the removed high part's base.
-                        if (splitMass && !needsDeep && oldFp == null) {
-                            Level0BlockOps.fillBasePlayable(chunk, chx * 16, chz * 16, style,
-                                    qx0, qx1, qz0, qz1);
-                        } else {
-                            Level0BlockOps.fillBase(chunk, chx * 16, chz * 16, style,
-                                    qx0, qx1, qz0, qz1);
-                        }
-                    }
-                    // Carve full interiors for the target, spawn, and footprint cells.
-                    // Other cells get connectors only; column and lamp passes still
-                    // run. That does not bring other stale interiors up to date.
-                    java.util.Set<Long> fullCells = new java.util.HashSet<>();
-                    fullCells.add((((long) ccx) << 32) | (ccz & 0xffffffffL));
-                    for (int[] fpUnion : new int[][]{oldFpAll, newFpAll}) {
-                        if (fpUnion != null) {
-                            for (int ox = Math.floorDiv(fpUnion[0], Level0Constants.CELL);
-                                 ox <= Math.floorDiv(fpUnion[2] - 1, Level0Constants.CELL); ox++) {
-                                for (int oz = Math.floorDiv(fpUnion[1], Level0Constants.CELL);
-                                     oz <= Math.floorDiv(fpUnion[3] - 1, Level0Constants.CELL); oz++) {
-                                    fullCells.add((((long) ox) << 32) | (oz & 0xffffffffL));
-                                }
-                            }
-                        }
-                    }
-                    java.util.function.BiPredicate<Integer, Integer> fullCell = (ox, oz) ->
-                            (ox == ccx && oz == ccz)
-                                    || Level0Layout.isSpawnCell(ox, oz)
-                                    || fullCells.contains((((long) ox) << 32) | (oz & 0xffffffffL));
-                    Level0ChunkGenerator.carveForRegen(chunk, level.getStructureManager(), seed, style, phases,
-                            level::getBlockState, fullCell);
-                } finally {
-                    box = Level0BlockOps.finishTracking();
+
+                var previous = data.getPrefabSlices(cl);
+                var desired = change.after().stamps(rect);
+                if (!data.tracksPrefabSlices(cl)) {
+                    previous = withLegacyOwner(previous, seed, owner, carved);
+                } else if (!previous.equals(change.before().stamps(rect))) {
+                    // This bump must not adopt unrelated, deferred claims in the same chunk.
+                    deferCatchup(level, cl);
+                    continue;
                 }
-                // Copy the bounds before the next chunk reuses the ThreadLocal box.
-                boolean chunkDirty = box.dirty;
-                int bwx0 = box.minX;
-                int bwx1 = box.maxX;
-                int bwz0 = box.minZ;
-                int bwz1 = box.maxZ;
-                int by0 = box.minY;
-                int by1 = box.maxY;
-                // Only the target's owner-cell slices received its full interior.
-                // Foreign connectors/post-passes are partial: leave their stale
-                // interior records alone, even when their phases were read by carve.
-                long cl = ChunkPos.asLong(chx, chz);
-                Level0RegenBookkeeping.completed(data, chx, chz, ccx, ccz, oldPhase, newPhase);
-                if (dirtyResync && !chunkDirty) {
-                    continue; // no blocks changed; nothing to send to clients
-                }
-                chunk.setUnsaved(true);
-                if (dirtyResync && chunkDirty) {
-                    resyncRecarvedChunkDirty(level, chunk, bwx0, bwx1, bwz0, bwz1, by0, by1,
-                            yBot, yTop);
-                    touchLightDirty(level, chunk, bwx0, bwx1, bwz0, bwz1, by0, by1,
-                            yBot, yTop);
-                    anyDirty = true;
-                    dirtyChunkList.add(cl);
-                } else {
-                    resyncRecarvedChunk(level, chx, chz, yBot, yTop);
-                    touchLight(level, chunk, yBot, yTop);
-                    anyDirty = true;
-                }
+                recarveSlice(level, data, chunk, seed, style, change.phases(), change.after(),
+                        previous, desired, ordinary);
+                Level0RegenBookkeeping.completed(data, x, z, ccx, ccz, oldPhase, newPhase);
             }
         }
-        // Run a delayed lighting repair. With dirty tracking, skip the follow-up
-        // if the bump did not change any blocks.
-        if (dirtyResync) {
-            if (anyDirty) {
-                scheduleFollowupRelightDirty(level, dirtyChunkList, yBot, yTop);
+    }
+
+    private static void recarveSlice(ServerLevel level, Level0SaveData data, LevelChunk chunk,
+                                     long seed, String style, Function<String, Integer> phases,
+                                     Level0PrefabSlices plan,
+                                     Map<Owner, Level0PrefabSliceStamp> previous,
+                                     Map<Owner, Level0PrefabSliceStamp> desired, Rect ordinary) {
+        ChunkPos cp = chunk.getPos();
+        var regions = Level0SliceRegen.regions(Rect.chunk(cp), ordinary, Level0SliceRegen.owner(cp), previous, desired);
+        if (regions.isEmpty()) return;
+        LevelConfig config = BackroomsConfig.current();
+        int yBot = config.regenSplitMass
+                ? regions.stream().mapToInt(Level0SliceRegen.Region::lowY).min().orElse(Level0Constants.FLOOR_Y)
+                : Level0Constants.BOTTOM_CAP_Y;
+        int yTop = regions.stream().mapToInt(region -> Math.max(region.oldTopY(), region.newTopY()))
+                .max().orElse(Level0Constants.CAP_Y);
+        Level0BlockOps.beginTracking();
+        Level0BlockOps.DirtyBox dirty;
+        try {
+            for (var region : regions) {
+                Rect r = region.rect();
+                if (region.oldTopY() > Level0Constants.CAP_Y) {
+                    clearPrefabTop(chunk, r, region.oldTopY());
+                }
+                if (!config.regenReset && !region.resetRequired()) continue;
+                if (!config.regenSplitMass || region.lowY() < Level0Constants.FLOOR_Y) {
+                    Level0BlockOps.fillBaseDeep(chunk, cp.getMinBlockX(), cp.getMinBlockZ(), style,
+                            r.x0(), r.x1() - 1, r.z0(), r.z1() - 1);
+                }
+                Level0BlockOps.fillBasePlayable(chunk, cp.getMinBlockX(), cp.getMinBlockZ(), style,
+                        r.x0(), r.x1() - 1, r.z0(), r.z1() - 1);
             }
-        } else {
-            scheduleFollowupRelight(level, qx0, qx1, qz0, qz1, yBot, yTop);
-        }
+            Level0BlockOps.limitWrites((x, z) -> {
+                for (var region : regions) if (region.contains(x, z)) return true;
+                return false;
+            }, () -> Level0ChunkGenerator.carveForRegen(chunk, level.getStructureManager(), seed, style, phases,
+                    level::getBlockState, plan));
         } finally {
-            com.example.backrooms.config.BackroomsConfig.unbind();
+            dirty = Level0BlockOps.finishTracking();
         }
+        data.setPrefabSlices(cp.toLong(), desired);
+        if (!dirty.dirty) return;
+        yBot = Math.min(yBot, dirty.minY);
+        yTop = Math.max(yTop, dirty.maxY);
+        chunk.setUnsaved(true);
+        if (config.regenDirtyResync) {
+            resyncRecarvedChunkDirty(level, chunk, dirty.minX, dirty.maxX, dirty.minZ, dirty.maxZ,
+                    dirty.minY, dirty.maxY, yBot, yTop);
+            touchLightDirty(level, chunk, dirty.minX, dirty.maxX, dirty.minZ, dirty.maxZ,
+                    dirty.minY, dirty.maxY, yBot, yTop);
+        } else {
+            resyncRecarvedChunk(level, cp.x, cp.z, yBot, yTop);
+            touchLight(level, chunk, yBot, yTop);
+        }
+        scheduleFollowupRelightDirty(level, List.of(cp.toLong()), yBot, yTop);
     }
 
     /**
@@ -492,31 +502,14 @@ public class Level0Instability {
                     staleLamps.size(), cp.x, cp.z);
         }
     }
-    /**
-     * Clear the old tall or raised-height prefab (body, R1/R2 shell, and slabs)
-     * in a loaded chunk slice. Expand the footprint by two blocks in XZ and
-     * clear y=CEIL_Y..topY. The caller checks that the chunk is loaded and
-     * supplies the footprint and top. The smart setter removes incompatible lamp
-     * block entities. Repeated clearing is a no-op; the next carve places the new top.
-     */
-    private static void clearPrefabTop(LevelChunk chunk, int[] fp, int topY) {
-        if (fp == null) {
-            return; // no tall section; the caller already checked topOld
-        }
+    /** Clear the part of an old slice above the base mass. */
+    private static void clearPrefabTop(LevelChunk chunk, Rect slice, int topY) {
         ChunkPos cp = chunk.getPos();
-        int wx0 = Math.max(fp[0] - 2, cp.getMinBlockX());
-        int wx1 = Math.min(fp[2] + 1, cp.getMinBlockX() + 15);
-        int wz0 = Math.max(fp[1] - 2, cp.getMinBlockZ());
-        int wz1 = Math.min(fp[3] + 1, cp.getMinBlockZ() + 15);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        for (int wx = wx0; wx <= wx1; wx++) {
-            for (int wz = wz0; wz <= wz1; wz++) {
-                for (int y = Level0Constants.CEIL_Y;
-                     y <= topY; y++) {
-                    int lx = wx - cp.getMinBlockX();
-                    int lz = wz - cp.getMinBlockZ();
-                    com.example.backrooms.world.gen.level0.Level0BlockOps.setBlockSmart(chunk,
-                            pos.set(lx, y, lz),
+        for (int wx = slice.x0(); wx < slice.x1(); wx++) {
+            for (int wz = slice.z0(); wz < slice.z1(); wz++) {
+                for (int y = Level0Constants.CAP_Y + 1; y <= topY; y++) {
+                    Level0BlockOps.setBlockSmart(chunk, pos.set(wx - cp.getMinBlockX(), y, wz - cp.getMinBlockZ()),
                             net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
                 }
             }
@@ -726,43 +719,25 @@ public class Level0Instability {
     }
 
     /**
-     * Catch-up uses actual carved old/current new phases and strictly protects
-     * players near the entire write-set. Do not reuse this policy for a bump.
-     */
-    static boolean isFootprintFree(ServerLevel level, int ccx, int ccz,
-                                    Level0SaveData data, long seed, int oldPhase, int newPhase) {
-        Level0RegenGeometry.Bounds bounds = writeBounds(level, seed, ccx, ccz, oldPhase, newPhase);
-        if (isWriteSetFrozen(data, bounds)) {
-            return false;
-        }
-        double playerNear = com.example.backrooms.config.BackroomsConfig
-                .levelForDimension(level.dimension()).regenPlayerNear;
-        // carveForRegen has whole-chunk connector/column/lamp post-passes, not
-        // only the reset rectangle. Protect players anywhere in those chunks.
-        for (Player player : level.players()) {
-            if (Level0RegenPlayerPolicy.blocksCatchup(player.getX(), player.getZ(), playerNear, bounds)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
      * Force-bump skips player distance but still protects anchors/spawn for
      * old AND proposed new phase. All footprint guards need dimension bindings.
      */
     static boolean isWriteSetFrozen(ServerLevel level, Level0SaveData data,
                                     long seed, int ccx, int ccz, int phase) {
-        return isWriteSetFrozen(data, writeBounds(level, seed, ccx, ccz, phase, phase + 1));
-    }
-
-    private static Level0RegenGeometry.Bounds writeBounds(ServerLevel level, long seed,
-                                                           int ccx, int ccz, int oldPhase, int newPhase) {
-        com.example.backrooms.config.LevelConfig rcfg =
-                com.example.backrooms.config.BackroomsConfig.levelForDimension(level.dimension());
-        return Level0RegenGeometry.resetBounds(ccx, ccz, Level0Constants.CELL, rcfg.regenResetMargin,
-                Level0Prefabs.prefabFootprintOf(seed, ccx, ccz, oldPhase),
-                Level0Prefabs.prefabFootprintOf(seed, ccx, ccz, newPhase)).wholeChunks();
+        int margin = BackroomsConfig.current().regenResetMargin;
+        var target = Level0RegenGeometry.resetBounds(ccx, ccz, Level0Constants.CELL, margin,
+                Level0Prefabs.prefabFootprintOf(seed, ccx, ccz, phase),
+                Level0Prefabs.prefabFootprintOf(seed, ccx, ccz, phase + 1)).wholeChunks();
+        if (isWriteSetFrozen(data, target)) return true;
+        var change = transition(level, data, seed, new Owner(ccx, ccz), phase, phase + 1);
+        var impact = change.impact();
+        for (int x = Math.floorDiv(impact.x0(), 16); x <= Math.floorDiv(impact.x1() - 1, 16); x++) {
+            for (int z = Math.floorDiv(impact.z0(), 16); z <= Math.floorDiv(impact.z1() - 1, 16); z++) {
+                var rect = Rect.chunk(new ChunkPos(x, z));
+                if (change.changed(rect) && isWriteSetFrozen(data, Level0SliceRegen.bounds(rect))) return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isWriteSetFrozen(Level0SaveData data, Level0RegenGeometry.Bounds bounds) {

@@ -17,6 +17,26 @@ import static com.example.backrooms.world.gen.level0.Level0GenCtx.cfg;
  * Base mass, air, and floor writes stay in their chunk; live writes require the server thread.
  */
 public final class Level0BlockOps {
+    private static final ThreadLocal<java.util.function.BiPredicate<Integer, Integer>> WRITE_LIMIT = new ThreadLocal<>();
+
+    public static void limitWrites(java.util.function.BiPredicate<Integer, Integer> limit, Runnable action) {
+        var previous = WRITE_LIMIT.get();
+        WRITE_LIMIT.set(limit);
+        try {
+            action.run();
+        } finally {
+            if (previous == null) {
+                WRITE_LIMIT.remove();
+            } else {
+                WRITE_LIMIT.set(previous);
+            }
+        }
+    }
+
+    static boolean permitsWrite(int x, int z) {
+        var limit = WRITE_LIMIT.get();
+        return (limit == null || limit.test(x, z)) && Level0PrefabSlices.permitsWrite(x, z);
+    }
     /**
      * Dirty box for live recarve (inclusive world coordinates).
      * {@link #setBlockSmart} expands it between {@link #beginTracking} and
@@ -236,6 +256,9 @@ public final class Level0BlockOps {
      */
     public static boolean setBlockSmart(ChunkAccess chunk, BlockPos pos, BlockState state) {
         BlockPos worldPos = worldPosition(chunk.getPos(), pos);
+        if (!permitsWrite(worldPos.getX(), worldPos.getZ())) {
+            return false;
+        }
         BlockEntity be = chunk.getBlockEntity(worldPos);
         boolean removedEntity = be != null && !be.getType().isValid(state);
         if (removedEntity) {
@@ -259,6 +282,9 @@ public final class Level0BlockOps {
         // to another chunk. Reject it with a stack trace to identify the caller.
         net.minecraft.world.level.ChunkPos ccp = chunk.getPos();
         net.minecraft.core.BlockPos bp = be.getBlockPos();
+        if (!permitsWrite(bp.getX(), bp.getZ())) {
+            return;
+        }
         if (bp.getX() < ccp.getMinBlockX() || bp.getX() > ccp.getMaxBlockX()
                 || bp.getZ() < ccp.getMinBlockZ() || bp.getZ() > ccp.getMaxBlockZ()) {
             // Short stack trace to identify the caller passing out-of-chunk coordinates.

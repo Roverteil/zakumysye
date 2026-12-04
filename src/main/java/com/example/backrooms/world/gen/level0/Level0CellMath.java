@@ -180,6 +180,13 @@ public final class Level0CellMath {
         if (Level0Layout.isSpawnCell(ocx, ocz)) {
             return new int[]{bX + 1, bZ + 1, bX + CELL - 1, bZ + CELL - 1};
         }
+        Level0PrefabSlices slices = Level0PrefabSlices.active(worldSeed);
+        if (slices != null) {
+            Level0PrefabSlices.Slice slice = slices.accepted(ocx, ocz);
+            if (slice != null) {
+                return slice.footprint().bounds();
+            }
+        }
         RandomSource r = RandomSource.create(mixSeed(worldSeed, ocx, ocz, phase));
         float f = r.nextFloat();
         boolean b0 = r.nextBoolean(); // b0: consume the rotation roll as in carveCell.
@@ -199,7 +206,7 @@ public final class Level0CellMath {
             if (cfg().prefabFootprintAnchor
                     && (size.getX() > cfg().prefabMaxFootprint || size.getZ() > cfg().prefabMaxFootprint)) {
                 // Fall through to the procedural rectangle below.
-            } else {
+            } else if (slices == null) {
                 return centeredPrefabFootprint(bX, bZ, size);
             }
         }

@@ -21,32 +21,27 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static com.example.backrooms.world.gen.level0.Level0BlockOps.*;
 import static com.example.backrooms.world.gen.level0.Level0Constants.*;
 import static com.example.backrooms.world.gen.level0.Level0GenCtx.cfg;
-import static com.example.backrooms.world.gen.level0.Level0Prefabs.rotatedSize;
 
 /**
  * Level 0 NBT prefab placement: clearing, template blocks, and shells.
- * Writes only the current chunk's slice; the owner-cell gate limits large NBTs.
+ * Writes only the current chunk's slice.
  */
 public final class Level0PrefabPlace {
-    /**
-     * OVERCAP fallback with footprintAnchor enabled: above the configured size cap,
-     * warn and use the procedural branch.
-     */
-    public static boolean isPrefabOvercap(PrefabRooms.Prefab prefab, Rotation rotation,
-                                          int ccx, int ccz) {
-        if (!cfg().prefabFootprintAnchor) {
-            return false;
-        }
-        Vec3i size = rotatedSize(prefab, rotation);
-        if (size.getX() > cfg().prefabMaxFootprint || size.getZ() > cfg().prefabMaxFootprint) {
-            Level0Log.warn("prefab {} over cap {} at cell {},{}: code room fallback",
-                    prefab.id(), cfg().prefabMaxFootprint, ccx, ccz);
+    private static final Set<String> OVERCAP_WARNED = ConcurrentHashMap.newKeySet();
+
+    static boolean isPrefabOvercap(PrefabRooms.Prefab prefab, Vec3i rotatedSize) {
+        int cap = cfg().prefabMaxFootprint;
+        if (cfg().prefabFootprintAnchor && (rotatedSize.getX() > cap || rotatedSize.getZ() > cap)) {
+            if (OVERCAP_WARNED.add(PrefabRooms.shortId(prefab) + ":" + cap)) {
+                Level0Log.warn("prefab {} exceeds footprint cap {}: procedural room fallback", prefab.id(), cap);
+            }
             return true;
         }
         return false;
@@ -131,7 +126,6 @@ public final class Level0PrefabPlace {
     /**
      * If E &gt; 0, clear air above the placed NBT across the exact planned footprint,
      * from originY+sizeY through FLOOR_Y+H-1+lift inclusive.
-     * This does not resolve large-prefab overlap.
      */
     public static void clearUpperAir(ChunkAccess chunk, int minX, int minZ,
                                        int rx0, int rz0, int rx1, int rz1,
@@ -413,8 +407,8 @@ public final class Level0PrefabPlace {
             int wz = oz + rp.getZ();
             int lx = wx - minX;
             int lz = wz - minZ;
-            if (lx < 0 || lx >= 16 || lz < 0 || lz >= 16) {
-                continue; // Only this slice; neighbors depend on the owner-cell gate.
+            if (lx < 0 || lx >= 16 || lz < 0 || lz >= 16 || !Level0BlockOps.permitsWrite(wx, wz)) {
+                continue;
             }
             BlockState state = info.state();
             // paletteSwap affects only the NBT; the shell still uses style blocks.

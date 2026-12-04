@@ -24,6 +24,10 @@ public final class Level0Prefabs {
      * as roomRectOf/carveCell. Spawn is not a prefab, so connectors may extend toward it.
      */
     public static boolean isPrefabCell(long worldSeed, int ocx, int ocz, int phase) {
+        Level0PrefabSlices slices = Level0PrefabSlices.active(worldSeed);
+        if (slices != null) {
+            return slices.accepted(ocx, ocz) != null;
+        }
         return effectivePrefabOf(worldSeed, ocx, ocz, phase).isPresent();
     }
 
@@ -379,6 +383,11 @@ public final class Level0Prefabs {
      * Returns null if the size exceeds cfg().prefabMaxFootprint.
      */
     public static int[] prefabFootprintOf(long worldSeed, int ccx, int ccz, int phase) {
+        Level0PrefabSlices slices = Level0PrefabSlices.active(worldSeed);
+        if (slices != null) {
+            Level0PrefabSlices.Slice slice = slices.accepted(ccx, ccz);
+            return slice == null ? null : slice.footprint().bounds();
+        }
         if (Level0Layout.isSpawnCell(ccx, ccz)) {
             return null;
         }
@@ -411,11 +420,19 @@ public final class Level0Prefabs {
     /**
      * Prefab footprint covering block (wx,wz), or null. Scan cells within
      * cfg().prefabCoverRadius so neighbors see the claimed area of large prefabs
-     * deterministically, without storage.
-     * The owner-cell gate can still clip the NBT inside this footprint.
+     * deterministically, without storage. Live carving uses the physical claim plan.
      */
     public static int[] coveringFootprint(long worldSeed, int wx, int wz,
-                                   java.util.function.Function<String, Integer> phaseForRoom) {
+                                    java.util.function.Function<String, Integer> phaseForRoom) {
+        Level0PrefabSlices slices = Level0PrefabSlices.active(worldSeed);
+        if (slices != null) {
+            for (var slice : slices.intersecting(new Level0PrefabSlices.Rect(wx, wz, wx + 1, wz + 1))) {
+                if (slice.footprint().contains(wx, wz)) {
+                    return slice.footprint().bounds();
+                }
+            }
+            return null;
+        }
         int ccx = Math.floorDiv(wx, CELL);
         int ccz = Math.floorDiv(wz, CELL);
         for (int ox = ccx - cfg().prefabCoverRadius; ox <= ccx + cfg().prefabCoverRadius; ox++) {
@@ -440,6 +457,16 @@ public final class Level0Prefabs {
                                                  int x0, int z0, int x1, int z1,
                                                  java.util.function.Function<String, Integer> phaseForRoom) {
         java.util.List<int[]> out = new java.util.ArrayList<>();
+        Level0PrefabSlices slices = Level0PrefabSlices.active(worldSeed);
+        if (slices != null) {
+            var rect = new Level0PrefabSlices.Rect(x0, z0, x1 + 1, z1 + 1);
+            for (var slice : slices.intersecting(rect)) {
+                if (slice.footprint().intersects(rect)) {
+                    out.add(slice.footprint().bounds());
+                }
+            }
+            return out;
+        }
         int cr = cfg().prefabCoverRadius;
         for (int ox = Math.floorDiv(x0, CELL) - cr; ox <= Math.floorDiv(x1, CELL) + cr; ox++) {
             for (int oz = Math.floorDiv(z0, CELL) - cr; oz <= Math.floorDiv(z1, CELL) + cr; oz++) {

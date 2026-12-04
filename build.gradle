@@ -88,6 +88,7 @@ def regressionMains = [
         blockOpsRegression: 'com.example.backrooms.world.gen.level0.Level0BlockOpsTest',
         prefabCacheRegression: 'com.example.backrooms.world.gen.level0.Level0PrefabCacheTest',
         prefabRotationRegression: 'com.example.backrooms.world.gen.level0.Level0PrefabRotationTest',
+        prefabSlicesRegression: 'com.example.backrooms.world.level0.Level0PrefabSlicesTest',
         partitionsRegression: 'com.example.backrooms.world.gen.level0.Level0PartitionsTest',
         baseColumnRegression: 'com.example.backrooms.world.gen.Level0BaseColumnTest',
         prefabLegacyRegression: 'com.example.backrooms.world.gen.PrefabRoomsLegacyTest',

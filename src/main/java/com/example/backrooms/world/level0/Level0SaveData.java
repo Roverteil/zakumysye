@@ -10,6 +10,9 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.saveddata.SavedData;
 
 import com.example.backrooms.world.gen.level0.Level0Constants;
+import com.example.backrooms.world.gen.level0.Level0PrefabSlices.Owner;
+import com.example.backrooms.world.gen.level0.Level0PrefabSlices.Rect;
+import com.example.backrooms.world.gen.level0.Level0PrefabSliceStamp;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 
@@ -45,6 +48,8 @@ public class Level0SaveData extends SavedData {
     private final Map<BlockPos, Integer> anchors = new HashMap<>();
     /** Chunk -> (room -> slice phase). Does not track phases of dependent neighboring halves. */
     private final Map<Long, Map<String, Integer>> carved = new HashMap<>();
+    private final Map<Long, Map<Owner, Level0PrefabSliceStamp>> prefabSlices = new HashMap<>();
+    private final LongSet sliceTracking = new LongOpenHashSet();
 
     /** Omit phase 0 entries from Rooms and Carved. */
     public static final boolean SAVE_HYGIENE_ENABLED = true;
@@ -160,6 +165,26 @@ public class Level0SaveData extends SavedData {
                 data.carved.put(chunk, perRoom);
             }
         }
+        for (long chunk : tag.getLongArray("PrefabSliceTracking")) {
+            data.sliceTracking.add(chunk);
+        }
+        ListTag sliceList = tag.getList("PrefabSlices", Tag.TAG_COMPOUND);
+        for (int i = 0; i < sliceList.size(); i++) {
+            CompoundTag t = sliceList.getCompound(i);
+            long chunk = t.getLong("Chunk");
+            Owner owner = new Owner(t.getInt("X"), t.getInt("Z"));
+            Rect rect = new Rect(t.getInt("X0"), t.getInt("Z0"), t.getInt("X1"), t.getInt("Z1"));
+            int lowY = t.getInt("LowY");
+            int topY = t.getInt("TopY");
+            if (rect.x0() < rect.x1() && rect.z0() < rect.z1() && rect.intersects(Rect.chunk(new ChunkPos(chunk)))
+                    && lowY >= Level0Constants.BOTTOM_CAP_Y && topY <= Level0Constants.PREFAB_MAX_TOP_Y
+                    && lowY <= topY) {
+                data.prefabSlices.computeIfAbsent(chunk, ignored -> new HashMap<>()).put(owner,
+                        new Level0PrefabSliceStamp(owner, t.getInt("Phase"), rect,
+                                lowY, topY));
+                data.sliceTracking.add(chunk);
+            }
+        }
         data.rebuildFrozenCacheLocked();
         if (droppedRooms > 0 || droppedCarved > 0) {
             Level0Log.debug("save hygiene: dropped {} phase-0 rooms, {} phase-0 carved entries on load",
@@ -213,7 +238,49 @@ public class Level0SaveData extends SavedData {
             carvedList.add(t);
         }
         tag.put("Carved", carvedList);
+        ListTag sliceList = new ListTag();
+        for (var entry : prefabSlices.entrySet()) {
+            for (var slice : entry.getValue().values()) {
+                CompoundTag t = new CompoundTag();
+                t.putLong("Chunk", entry.getKey());
+                t.putInt("X", slice.owner().x());
+                t.putInt("Z", slice.owner().z());
+                t.putInt("Phase", slice.phase());
+                t.putInt("X0", slice.writes().x0());
+                t.putInt("Z0", slice.writes().z0());
+                t.putInt("X1", slice.writes().x1());
+                t.putInt("Z1", slice.writes().z1());
+                t.putInt("LowY", slice.lowY());
+                t.putInt("TopY", slice.topY());
+                sliceList.add(t);
+            }
+        }
+        tag.put("PrefabSlices", sliceList);
+        tag.putLongArray("PrefabSliceTracking", sliceTracking.toLongArray());
         return tag;
+    }
+
+    public synchronized boolean tracksPrefabSlices(long chunk) {
+        return sliceTracking.contains(chunk);
+    }
+
+    public synchronized Map<Owner, Level0PrefabSliceStamp> getPrefabSlices(long chunk) {
+        var slices = prefabSlices.get(chunk);
+        return slices == null ? Map.of() : Map.copyOf(slices);
+    }
+
+    public synchronized void setPrefabSlices(long chunk, Map<Owner, Level0PrefabSliceStamp> slices) {
+        var previous = prefabSlices.get(chunk);
+        boolean newlyTracked = sliceTracking.add(chunk);
+        if (!newlyTracked && (slices.equals(previous) || (previous == null && slices.isEmpty()))) {
+            return;
+        }
+        if (slices.isEmpty()) {
+            prefabSlices.remove(chunk);
+        } else {
+            prefabSlices.put(chunk, Map.copyOf(slices));
+        }
+        setDirty();
     }
 
     /** Read the phase without creating a record; null means the room is pristine. */
