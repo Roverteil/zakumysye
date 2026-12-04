@@ -7,11 +7,9 @@ import static com.example.backrooms.world.gen.level0.Level0CellMath.edgeSlots;
 import static com.example.backrooms.world.gen.level0.Level0CellMath.mergeInfo;
 import static com.example.backrooms.world.gen.level0.Level0CellMath.roomRectOf;
 import static com.example.backrooms.world.gen.level0.Level0CellMath.treeParent;
-import static com.example.backrooms.world.gen.level0.Level0Columns.buildColumnComponents;
-import static com.example.backrooms.world.gen.level0.Level0Columns.collectHallBodies;
 import static com.example.backrooms.world.gen.level0.Level0Columns.columnSuffixForSlot;
+import static com.example.backrooms.world.gen.level0.Level0Columns.planColumnDomain;
 import static com.example.backrooms.world.gen.level0.Level0Columns.ColumnComponent;
-import static com.example.backrooms.world.gen.level0.Level0Columns.HallBody;
 import static com.example.backrooms.world.gen.level0.Level0Constants.*;
 import static com.example.backrooms.world.gen.level0.Level0GenCtx.cfg;
 import static com.example.backrooms.world.gen.level0.Level0Halls.ConnectorPlan;
@@ -143,16 +141,7 @@ public final class Level0Debug {
                 .append("..").append(r[2] - baseX).append(',').append(r[3] - baseZ).append(']');
         sb.append(" prefab=[").append(describePrefab(worldSeed, ccx, ccz, phase)).append(']');
         sb.append(' ').append(describePartitions(worldSeed, ccx, ccz, phase, r, baseX, baseZ));
-        // Compute hall bodies and column components once per cell, not per slot,
-        // to avoid 8× the work on the server thread during a debug command.
-        java.util.List<ColumnComponent> colComps = java.util.Collections.emptyList();
-        if (cfg().columnsEnabled) {
-            java.util.List<HallBody> colBodies =
-                    collectHallBodies(worldSeed, ccx - 1, ccx + 1, ccz - 1, ccz + 1, phaseForRoom);
-            if (!colBodies.isEmpty()) {
-                colComps = buildColumnComponents(worldSeed, colBodies, phaseForRoom);
-            }
-        }
+        java.util.List<ColumnComponent> colComps = planColumnDomain(worldSeed, ccx, ccz, phaseForRoom);
         String[] names = {"E", "S", "W", "N"};
         for (int d = 0; d < 4; d++) {
             sb.append(' ').append(names[d]).append(':');

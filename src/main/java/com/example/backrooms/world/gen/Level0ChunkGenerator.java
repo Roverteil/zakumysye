@@ -110,8 +110,8 @@ public class Level0ChunkGenerator extends ChunkGenerator {
      * Carve rooms and corridors in this chunk; regen uses the same code.
      * The callback provides current phases, and writes stay inside the chunk.
      * Read connectors from 3x3 cells: tails cross boundaries, and stretch reaches face-2.
-     * Prefab slices use their own write bounds. Backing and column components
-     * outside the prefab are not guaranteed independent of generation order.
+     * Prefab slices use their own write bounds. Partition backing still reads
+     * existing block states and can depend on generation order.
      * view reads world coordinates, including neighbors for hasFullBacking.
      */
 
@@ -184,8 +184,7 @@ public class Level0ChunkGenerator extends ChunkGenerator {
         plan.endConnectors();
         // Place columns after carving connectors across 3x3 cells, but before lamps:
         // connectors clear air, columns add walls, and lamps see the final geometry.
-        applyColumnComponents(chunk, minX, minZ, worldSeed, style,
-                cellMinX, cellMaxX, cellMinZ, cellMaxZ, phaseForRoom);
+        applyColumnComponents(chunk, minX, minZ, worldSeed, style, phaseForRoom);
         // Place lamps only after carving: a lamp at CEIL_Y needs air below it at WALL_MAX_Y.
         placeLamps(chunk, minX, minZ, worldSeed, phaseForRoom);
     }

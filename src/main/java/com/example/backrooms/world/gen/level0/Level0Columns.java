@@ -1,5 +1,10 @@
 package com.example.backrooms.world.gen.level0;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.function.Function;
+
 import com.example.backrooms.block.Blocks;
 import com.example.backrooms.world.gen.Level0Layout;
 import com.example.backrooms.world.gen.LevelPalettes;
@@ -22,11 +27,29 @@ import static com.example.backrooms.world.gen.level0.Level0Prefabs.isPrefabCell;
 import static com.example.backrooms.world.gen.level0.Level0Seeds.*;
 
 /**
- * Columns in wide Level 0 halls.
- * Plan rows of 1x1, 2x2, or 3x3 columns over the union of hall bodies. A local
- * 3x3 sample may yield different components in neighboring chunks.
+ * Columns in wide Level 0 halls, planned in fixed two-by-two cell domains.
  */
 public final class Level0Columns {
+    public static final int DOMAIN_CELLS = 2;
+    private static final int PLAN_V2 = 0xC02;
+    private static final Comparator<HallBody> HALL_ORDER = Comparator
+            .comparingInt((HallBody h) -> h.ax).thenComparingInt(h -> h.az)
+            .thenComparingInt(h -> h.bx).thenComparingInt(h -> h.bz).thenComparingInt(h -> h.p)
+            .thenComparingInt(h -> h.srcCx).thenComparingInt(h -> h.srcCz)
+            .thenComparingInt(h -> h.srcDir).thenComparingInt(h -> h.srcP);
+
+    public record Domain(int cellX, int cellZ) {
+        public static Domain ofCell(int cellX, int cellZ) {
+            return new Domain(Math.floorDiv(cellX, DOMAIN_CELLS) * DOMAIN_CELLS,
+                    Math.floorDiv(cellZ, DOMAIN_CELLS) * DOMAIN_CELLS);
+        }
+
+        public Level0PrefabSlices.Rect bounds() {
+            return new Level0PrefabSlices.Rect(cellX * CELL, cellZ * CELL,
+                    (cellX + DOMAIN_CELLS) * CELL, (cellZ + DOMAIN_CELLS) * CELL);
+        }
+    }
+
     /**
      * Hall body for one slot, used in the union. place is the placement area
      * (body plus stretch, inclusive world coordinates). The mouth counts toward
@@ -117,18 +140,50 @@ public final class Level0Columns {
         return 3;
     }
 
-    /** Seed from sorted members and salt; matches only if membership matches. */
+    /** Fold each canonical edge and slot once; facing halves describe the same hall. */
     public static long columnCompSeed(long worldSeed, java.util.List<HallBody> sorted, int salt) {
-        long h = mixSeed(worldSeed, salt, 0xC01, 7);
+        long h = mixSeed(worldSeed, salt, PLAN_V2, 7);
+        HallBody prev = null;
         for (HallBody m : sorted) {
-            int dirAB = m.bx > m.ax ? 0 : 1;
-            h ^= mixSeed(worldSeed, m.ax * 4 + dirAB, m.az, salt + m.p);
-            h ^= mixSeed(worldSeed, m.bx, m.bz, m.phaseA * 131 + m.phaseB + 7);
+            if (prev != null && prev.ax == m.ax && prev.az == m.az
+                    && prev.bx == m.bx && prev.bz == m.bz && prev.p == m.p) continue;
+            h = mixSeed(h, m.ax, m.az, m.p);
+            h = mixSeed(h, m.bx, m.bz, m.phaseA);
+            h = mixSeed(h, m.phaseB, 0, PLAN_V2);
+            prev = m;
         }
-        h ^= h >>> 13;
-        h *= 0x9E3779B97F4A7C15L;
-        h ^= h >>> 29;
         return h;
+    }
+
+    public static List<ColumnComponent> planColumnDomain(long worldSeed, int cellX, int cellZ,
+                                                         Function<String, Integer> phaseForRoom) {
+        if (!cfg().columnsEnabled) return List.of();
+        Domain domain = Domain.ofCell(cellX, cellZ);
+        var bounds = domain.bounds();
+        List<HallBody> bodies = collectHallBodies(worldSeed,
+                domain.cellX - 1, domain.cellX + DOMAIN_CELLS,
+                domain.cellZ - 1, domain.cellZ + DOMAIN_CELLS, phaseForRoom);
+        List<HallBody> visible = new ArrayList<>();
+        for (HallBody body : bodies) {
+            // Generation only carves a source cell's connectors in this neighborhood.
+            int clipX0 = Math.max(bounds.x0(), (body.srcCx - 1) * CELL);
+            int clipZ0 = Math.max(bounds.z0(), (body.srcCz - 1) * CELL);
+            int clipX1 = Math.min(bounds.x1() - 1, (body.srcCx + 2) * CELL - 1);
+            int clipZ1 = Math.min(bounds.z1() - 1, (body.srcCz + 2) * CELL - 1);
+            int px0 = Math.max(body.px0, clipX0), pz0 = Math.max(body.pz0, clipZ0);
+            int px1 = Math.min(body.px1, clipX1), pz1 = Math.min(body.pz1, clipZ1);
+            if (px0 > px1 || pz0 > pz1) continue;
+            int[] mouth = body.mouth;
+            if (mouth != null) {
+                int mx0 = Math.max(mouth[0], clipX0), mx1 = Math.min(mouth[1], clipX1);
+                int mz0 = Math.max(mouth[2], clipZ0), mz1 = Math.min(mouth[3], clipZ1);
+                mouth = mx0 > mx1 || mz0 > mz1 ? null : new int[]{mx0, mx1, mz0, mz1};
+            }
+            visible.add(new HallBody(body.srcCx, body.srcCz, body.srcDir, body.srcP,
+                    body.ax, body.az, body.bx, body.bz, body.p, body.phaseA, body.phaseB,
+                    body.alongAxis, px0, px1, pz0, pz1, mouth, body.narrowTails, body.doglegs));
+        }
+        return buildColumnComponents(worldSeed, visible, phaseForRoom);
     }
 
     /**
@@ -147,6 +202,10 @@ public final class Level0Columns {
                 int[] r = roomRectOf(worldSeed, ccx, ccz, phase);
                 int rx0 = r[0], rz0 = r[1], rx1 = r[2], rz1 = r[3];
                 for (int d = 0; d < 4; d++) {
+                    if (Level0PrefabSlices.active(worldSeed) != null
+                            && Level0Prefabs.isInternalFootprintEdge(worldSeed, ccx, ccz, d, phase, phaseForRoom)) {
+                        continue;
+                    }
                     int[] slots = edgeSlots(worldSeed, ccx, ccz, DIRS[d][0], DIRS[d][1]);
                     for (int p : slots) {
                         ConnectorPlan plan = planConnector(worldSeed, ccx, ccz, baseX, baseZ,
@@ -324,21 +383,7 @@ public final class Level0Columns {
             groups.computeIfAbsent(r, k -> new java.util.ArrayList<>()).add(bodies.get(i));
         }
         for (java.util.List<HallBody> g : groups.values()) {
-            g.sort((a, b) -> {
-                if (a.ax != b.ax) {
-                    return Integer.compare(a.ax, b.ax);
-                }
-                if (a.az != b.az) {
-                    return Integer.compare(a.az, b.az);
-                }
-                if (a.bx != b.bx) {
-                    return Integer.compare(a.bx, b.bx);
-                }
-                if (a.bz != b.bz) {
-                    return Integer.compare(a.bz, b.bz);
-                }
-                return Integer.compare(a.p, b.p);
-            });
+            g.sort(HALL_ORDER);
             int x0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE;
             int z0 = Integer.MAX_VALUE, z1 = Integer.MIN_VALUE;
             for (HallBody m : g) {
@@ -367,6 +412,7 @@ public final class Level0Columns {
                 out.add(new ColumnComponent(g, x0, x1, z0, z1, core, rows));
             }
         }
+        out.sort(Comparator.comparing(c -> c.members.get(0), HALL_ORDER));
         return out;
     }
 
@@ -436,13 +482,19 @@ public final class Level0Columns {
                     continue;
                 }
                 if (isPrefabCell(worldSeed, ox, oz, ph)) {
-                    prefabRects.add(rr);
+                    if (Level0PrefabSlices.active(worldSeed) == null) prefabRects.add(rr);
                     continue;
                 }
                 PartitionLayout pl = computePartitions(worldSeed, ox, oz, ph, rr[0], rr[1], rr[2], rr[3]);
                 if (pl != null) {
                     parts.put(id, pl);
                 }
+            }
+        }
+        Level0PrefabSlices slices = Level0PrefabSlices.active(worldSeed);
+        if (slices != null) {
+            for (var slice : slices.intersecting(new Level0PrefabSlices.Rect(x0, z0, x1 + 1, z1 + 1))) {
+                prefabRects.add(slice.footprint().bounds());
             }
         }
         return new ColumnScope(members, parts, prefabRects);
@@ -515,8 +567,10 @@ public final class Level0Columns {
             int qPos = prevQ + prevFoot + gap;
             int qNeg = prevQ - gap - foot;
             int chosen = Integer.MIN_VALUE;
-            boolean posOk = lateralHasTwo(worldSeed, scope, x0, x1, z0, z1, alongX, foot, qPos);
-            boolean negOk = lateralHasTwo(worldSeed, scope, x0, x1, z0, z1, alongX, foot, qNeg);
+            boolean posOk = freeRowBand(rows, qPos, foot)
+                    && lateralHasTwo(worldSeed, scope, x0, x1, z0, z1, alongX, foot, qPos);
+            boolean negOk = freeRowBand(rows, qNeg, foot)
+                    && lateralHasTwo(worldSeed, scope, x0, x1, z0, z1, alongX, foot, qNeg);
             if (posOk && negOk) {
                 chosen = rNext.nextBoolean() ? qPos : qNeg;
             } else if (posOk) {
@@ -542,6 +596,7 @@ public final class Level0Columns {
             }
             ColumnRow rn = walkSingleRow(worldSeed, scope, x0, x1, z0, z1, alongX, chosen, foot,
                     biasedStart(x0, x1, z0, z1, alongX, foot, stOff, core), gapFixed, rw, rj);
+            rn.feet.removeIf(f -> overlapsEarlierFoot(rows, f, rn.foot));
             if (rn.feet.size() < 2) {
                 break;
             }
@@ -552,6 +607,23 @@ public final class Level0Columns {
             prevGap = gapFixed;
         }
         return rows;
+    }
+
+    private static boolean freeRowBand(List<ColumnRow> rows, int q, int foot) {
+        for (ColumnRow row : rows) {
+            if (q < row.qLat + row.foot && row.qLat < q + foot) return false;
+        }
+        return true;
+    }
+
+    private static boolean overlapsEarlierFoot(List<ColumnRow> rows, int[] f, int foot) {
+        for (ColumnRow row : rows) {
+            for (int[] other : row.feet) {
+                if (f[0] < other[0] + row.foot && other[0] < f[0] + foot
+                        && f[1] < other[1] + row.foot && other[1] < f[1] + foot) return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -853,60 +925,34 @@ public final class Level0Columns {
         return false;
     }
 
-    /**
-     * Place chunk columns from hall bodies in the 3x3 cell neighborhood.
-     * Build components and place each footprint: walls at y=WALL_MIN+1..WALL_MAX,
-     * wall or trim at y=WALL_MIN. Planning does not read current blocks; placement
-     * ignores regen's fullCell gate.
-     */
+    /** Place the part of the domain plan belonging to this chunk. */
     public static void applyColumnComponents(ChunkAccess chunk, int minX, int minZ,
                                               long worldSeed, String style,
-                                              int cellMinX, int cellMaxX, int cellMinZ, int cellMaxZ,
-                                              java.util.function.Function<String, Integer> phaseForRoom) {
-        if (!cfg().columnsEnabled) {
-            return;
-        }
-        java.util.List<HallBody> bodies = collectHallBodies(worldSeed,
-                cellMinX - 1, cellMaxX + 1, cellMinZ - 1, cellMaxZ + 1, phaseForRoom);
-        if (bodies.isEmpty()) {
-            return;
-        }
-        java.util.List<ColumnComponent> comps = buildColumnComponents(worldSeed, bodies, phaseForRoom);
+                                              Function<String, Integer> phaseForRoom) {
+        List<ColumnComponent> comps = planColumnDomain(worldSeed,
+                Math.floorDiv(minX, CELL), Math.floorDiv(minZ, CELL), phaseForRoom);
         if (comps.isEmpty()) {
             return;
         }
         BlockState wall = LevelPalettes.get(style).wall();
         BlockState decor = LevelPalettes.swapForStyle(style, Blocks.YELLOW_WALLPAPER_DECORATIVE.get()
                 .defaultBlockState().setValue(RotatedPillarBlock.AXIS, Direction.Axis.Y));
-        // Fixed key order; trim RNG agrees when component membership matches.
-        comps.sort((a, b) -> {
-            HallBody ma = a.members.get(0), mb = b.members.get(0);
-            if (ma.ax != mb.ax) {
-                return Integer.compare(ma.ax, mb.ax);
-            }
-            if (ma.az != mb.az) {
-                return Integer.compare(ma.az, mb.az);
-            }
-            if (ma.bx != mb.bx) {
-                return Integer.compare(ma.bx, mb.bx);
-            }
-            if (ma.bz != mb.bz) {
-                return Integer.compare(ma.bz, mb.bz);
-            }
-            return Integer.compare(ma.p, mb.p);
-        });
-        for (int ci = 0; ci < comps.size(); ci++) {
-            ColumnComponent c = comps.get(ci);
+        placeColumnSlice(chunk, minX, minZ, worldSeed, comps, wall, decor);
+    }
+
+    static void placeColumnSlice(ChunkAccess chunk, int minX, int minZ, long worldSeed,
+                                 List<ColumnComponent> comps, BlockState wall, BlockState decor) {
+        for (ColumnComponent c : comps) {
+            if (c.x0 >= minX + 16 || c.x1 < minX || c.z0 >= minZ + 16 || c.z1 < minZ) continue;
             RandomSource rDec = RandomSource.create(columnCompSeed(worldSeed, c.members, COLUMN_DECOR_SALT));
             for (ColumnRow row : c.rows) {
-                java.util.List<int[]> sorted = new java.util.ArrayList<>(row.feet);
+                List<int[]> sorted = new ArrayList<>(row.feet);
                 sorted.sort((a, b) -> a[0] != b[0] ? Integer.compare(a[0], b[0]) : Integer.compare(a[1], b[1]));
                 for (int[] f : sorted) {
-                    // Roll once per footprint so the whole base is plain or decorative wallpaper.
+                    // Roll before clipping so every slice gets the same trim.
                     boolean useDecor = rDec.nextFloat() < cfg().colDecorP;
-                    for (int dx = 0; dx < row.foot; dx++) {
-                        for (int dz = 0; dz < row.foot; dz++) {
-                            int wx = f[0] + dx, wz = f[1] + dz;
+                    for (int wx = Math.max(f[0], minX); wx < Math.min(f[0] + row.foot, minX + 16); wx++) {
+                        for (int wz = Math.max(f[1], minZ); wz < Math.min(f[1] + row.foot, minZ + 16); wz++) {
                             setLocal(chunk, minX, minZ, wx, wz, WALL_MIN_Y, useDecor ? decor : wall);
                             for (int y = WALL_MIN_Y + 1; y <= WALL_MAX_Y; y++) {
                                 setLocal(chunk, minX, minZ, wx, wz, y, wall);
