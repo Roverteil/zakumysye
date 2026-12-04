@@ -54,7 +54,7 @@ tasks.named('processResources', ProcessResources).configure {
 }
 
 tasks.named('jar', Jar).configure {
-    from(files('LICENSE', 'ASSET-LICENSE.md', 'credits.md')) { into 'META-INF' }
+    from(files('LICENSE', 'ASSET-LICENSE.md', 'CREDITS.md')) { into 'META-INF' }
     manifest {
         attributes([
                 'Specification-Title': mod_id,
