@@ -912,7 +912,7 @@ public class BackroomsCommands {
                         continue; // Over the cap; the cell generates procedurally.
                     }
                     if (!Level0PrefabPlace.prefabTemplateReady(templates, prefab.get())) {
-                        continue; // Missing template; the cell generates procedurally.
+                        continue; // Missing or incompatible template; the cell generates procedurally.
                     }
                     double cx = (fp[0] + fp[2]) / 2.0;
                     double cz = (fp[1] + fp[3]) / 2.0;

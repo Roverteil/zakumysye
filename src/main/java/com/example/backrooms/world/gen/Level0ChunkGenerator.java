@@ -7,7 +7,6 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.Vec3i;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
@@ -243,12 +242,11 @@ public class Level0ChunkGenerator extends ChunkGenerator {
             if (prefab.isPresent() && prefabTemplateReady(templates, prefab.get())
                     && !isPrefabOvercap(prefab.get(), rotation, ccx, ccz)) {
                 prefabPlaced = true;
-                // Plan doors from the selected prefab's rotated registry dimensions.
-                Vec3i size = rotatedSize(prefab.get(), rotation);
-                rx0 = baseX + (CELL - size.getX()) / 2;
-                rz0 = baseZ + (CELL - size.getZ()) / 2;
-                rx1 = rx0 + size.getX();
-                rz1 = rz0 + size.getZ();
+                int[] footprint = centeredPrefabFootprint(baseX, baseZ, rotatedSize(prefab.get(), rotation));
+                rx0 = footprint[0];
+                rz0 = footprint[1];
+                rx1 = footprint[2];
+                rz1 = footprint[3];
                 // H is the declared height or sizeY; extra is the height above the NBT.
                 int[] hp = heightPartsOf(worldSeed, ccx, ccz, phase);
                 int h = hp != null ? hp[0] : prefab.get().sizeY();
@@ -278,7 +276,7 @@ public class Level0ChunkGenerator extends ChunkGenerator {
                     cutBottomOpening(chunk, minX, minZ, rx0, rz0, rx1, rz1);
                 }
                 tryPlacePrefab(chunk, templates, minX, minZ, worldSeed, style,
-                        prefab.get(), rotation, baseX, baseZ, paletteSwap, originY);
+                        prefab.get(), rotation, rx0, rz0, paletteSwap, originY);
                 if (shafted) {
                     // Top follows H+lift; the shell still joins the base at CEIL_Y/CAP_Y.
                     buildTallCasing(chunk, minX, minZ, style, rx0, rz0, rx1, rz1, h, lift);

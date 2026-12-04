@@ -1,12 +1,11 @@
 package com.example.backrooms.world.gen.level0;
 
 import com.example.backrooms.world.gen.GenerationTestSupport;
-import com.example.backrooms.world.gen.PrefabRooms;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Vec3i;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
@@ -22,9 +21,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static com.example.backrooms.world.gen.GenerationTestSupport.check;
 
 public final class Level0PrefabCacheTest {
-    private static final PrefabRooms.Prefab PREFAB = new PrefabRooms.Prefab(
-            new ResourceLocation("backrooms", "test/cache"), 12, 6, 12, false, false);
-
     public static void main(String[] args) throws Exception {
         GenerationTestSupport.bootstrap();
         CountingTemplate first = new CountingTemplate("minecraft:stone");
@@ -42,16 +38,12 @@ public final class Level0PrefabCacheTest {
         check(blocks(second, false).isEmpty() && second.reads.get() == 1, "reverse mode order");
         check(blocks(first, true) == full, "template identities must remain isolated");
 
-        var shifted = Level0PrefabPlace.blocksForPlacement(first, PREFAB, Rotation.NONE, 7, true);
+        var shifted = Level0PrefabPlace.blocksForPlacement(first, Rotation.NONE, 7, true);
         check(shifted.stream().allMatch(i -> i.pos().getY() == 7), "originY belongs in variant key");
-        var rotated = Level0PrefabPlace.blocksForPlacement(first, PREFAB, Rotation.CLOCKWISE_90, 31, true);
-        check(rotated.stream().anyMatch(i -> i.pos().equals(new BlockPos(12, 31, 0))),
-                "existing rotation transform must be preserved, not silently normalized");
-        PrefabRooms.Prefab otherSize = new PrefabRooms.Prefab(PREFAB.id(), 14, 6, 14, false, false);
-        var other = Level0PrefabPlace.blocksForPlacement(first, otherSize, Rotation.CLOCKWISE_90, 31, true);
-        check(other.stream().anyMatch(i -> i.pos().equals(new BlockPos(14, 31, 0))),
-                "descriptor size/pivot belongs in variant key");
-        check(first.reads.get() == 4, "one read per template/descriptor/rotation/origin variant");
+        var rotated = Level0PrefabPlace.blocksForPlacement(first, Rotation.CLOCKWISE_90, 31, true);
+        check(rotated.stream().anyMatch(i -> i.pos().equals(new BlockPos(11, 31, 0))),
+                "rotation belongs in variant key");
+        check(first.reads.get() == 3, "one read per template, rotation and origin variant");
         try {
             full.add(full.get(0));
             throw new AssertionError("cached block list must be immutable");
@@ -90,7 +82,7 @@ public final class Level0PrefabCacheTest {
     }
 
     private static List<StructureTemplate.StructureBlockInfo> blocks(StructureTemplate template, boolean airPlace) {
-        return Level0PrefabPlace.blocksForPlacement(template, PREFAB, Rotation.NONE, 31, airPlace);
+        return Level0PrefabPlace.blocksForPlacement(template, Rotation.NONE, 31, airPlace);
     }
 
     private static CompoundTag templateTag(String solidName) {
@@ -126,6 +118,11 @@ public final class Level0PrefabCacheTest {
 
         private CountingTemplate(String solidName) {
             tag = templateTag(solidName);
+        }
+
+        @Override
+        public Vec3i getSize() {
+            return new Vec3i(12, 6, 12);
         }
 
         @Override

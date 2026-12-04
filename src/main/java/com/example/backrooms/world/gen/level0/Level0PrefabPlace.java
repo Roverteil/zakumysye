@@ -31,8 +31,7 @@ import static com.example.backrooms.world.gen.level0.Level0Prefabs.rotatedSize;
 
 /**
  * Level 0 NBT prefab placement: clearing, template blocks, and shells.
- * Writes only the current chunk's slice. The planned footprint can differ from
- * the legacy rotation; the owner-cell gate limits large NBTs.
+ * Writes only the current chunk's slice; the owner-cell gate limits large NBTs.
  */
 public final class Level0PrefabPlace {
     /**
@@ -54,19 +53,20 @@ public final class Level0PrefabPlace {
     }
 
     /**
-     * Check the template size: getOrCreate returns an empty template for a missing
-     * file rather than throwing. This does not touch the RNG.
-     * Check before clearing so a missing prefab can fall back to a procedural room.
-     * Locate also checks this, but it does not guarantee complete placement.
+     * Check before clearing: a missing or incompatible template falls back to a procedural room.
      */
     public static boolean prefabTemplateReady(StructureTemplateManager templates,
                                        PrefabRooms.Prefab prefab) {
-        return templates.getOrCreate(prefab.id()).getSize().getX() > 0;
+        return matchesPrefabSize(templates.getOrCreate(prefab.id()), prefab);
+    }
+
+    private static boolean matchesPrefabSize(StructureTemplate template, PrefabRooms.Prefab prefab) {
+        Vec3i size = template.getSize();
+        return size.getX() == prefab.sizeX() && size.getY() == prefab.sizeY() && size.getZ() == prefab.sizeZ();
     }
 
     /**
-     * Clear y=32..35 across the footprint with a margin of 2; this may not cover
-     * the rotated NBT.
+     * Clear y=32..35 across the footprint with a margin of 2.
      * Run before placement, or after it with legacy clearFirst=false.
      */
     public static void clearPrefabSurroundings(ChunkAccess chunk, int minX, int minZ,
@@ -131,7 +131,7 @@ public final class Level0PrefabPlace {
     /**
      * If E &gt; 0, clear air above the placed NBT across the exact planned footprint,
      * from originY+sizeY through FLOOR_Y+H-1+lift inclusive.
-     * This does not resolve large-prefab overlap or legacy rotation.
+     * This does not resolve large-prefab overlap.
      */
     public static void clearUpperAir(ChunkAccess chunk, int minX, int minZ,
                                        int rx0, int rz0, int rx1, int rz1,
@@ -287,7 +287,7 @@ public final class Level0PrefabPlace {
     private static final Map<StructureTemplate, Map<PrefabBlockKey,
             List<StructureTemplate.StructureBlockInfo>>> PREFAB_BLOCK_CACHE = new WeakHashMap<>();
 
-    private record PrefabBlockKey(PrefabRooms.Prefab prefab, Rotation rotation, int originY) {
+    private record PrefabBlockKey(Rotation rotation, int originY) {
     }
 
     /**
@@ -301,35 +301,35 @@ public final class Level0PrefabPlace {
     }
 
     private static List<StructureTemplate.StructureBlockInfo> cachedPrefabBlocks(
-            StructureTemplate template, PrefabRooms.Prefab prefab, Rotation rotation, int originY) {
+            StructureTemplate template, Rotation rotation, int originY) {
         Map<PrefabBlockKey, List<StructureTemplate.StructureBlockInfo>> variants;
         synchronized (PREFAB_BLOCK_CACHE) {
             variants = PREFAB_BLOCK_CACHE.computeIfAbsent(template, ignored -> new ConcurrentHashMap<>());
         }
-        PrefabBlockKey key = new PrefabBlockKey(prefab, rotation, originY);
+        PrefabBlockKey key = new PrefabBlockKey(rotation, originY);
         return variants.computeIfAbsent(key,
-                ignored -> List.copyOf(readAllPrefabBlocks(template, prefab, rotation, originY)));
+                ignored -> List.copyOf(readAllPrefabBlocks(template, rotation, originY)));
     }
 
     /** airPlace=false preserves legacy no-op placement without caching an empty list. */
     static List<StructureTemplate.StructureBlockInfo> blocksForPlacement(
-            StructureTemplate template, PrefabRooms.Prefab prefab, Rotation rotation, int originY,
-            boolean airPlace) {
-        return airPlace ? cachedPrefabBlocks(template, prefab, rotation, originY) : List.of();
+            StructureTemplate template, Rotation rotation, int originY, boolean airPlace) {
+        return airPlace ? cachedPrefabBlocks(template, rotation, originY) : List.of();
     }
 
     /**
-     * Complete template block list at origin (0,originY,0): relative X/Z, world Y.
-     * The legacy pivot uses the rotated size and is not normalized to the planned
-     * footprint.
-     * Read the complete list via save; filterBlocks(Block) is an inclusion filter.
+     * Complete block list with footprint-local X/Z and world Y.
      */
     private static List<StructureTemplate.StructureBlockInfo> readAllPrefabBlocks(
-            StructureTemplate template, PrefabRooms.Prefab prefab, Rotation rotation, int originY) {
-        Vec3i size = rotatedSize(prefab, rotation);
-        StructurePlaceSettings probe = new StructurePlaceSettings()
-                .setRotation(rotation)
-                .setRotationPivot(new BlockPos(size.getX() / 2, 0, size.getZ() / 2));
+            StructureTemplate template, Rotation rotation, int originY) {
+        Vec3i size = template.getSize();
+        StructurePlaceSettings settings = new StructurePlaceSettings()
+                .setRotation(rotation).setRotationPivot(BlockPos.ZERO);
+        // Use the full template bounds, even if a border has no NBT entries.
+        BlockPos rotatedFarCorner = StructureTemplate.calculateRelativePosition(settings,
+                new BlockPos(size.getX() - 1, 0, size.getZ() - 1));
+        int minX = Math.min(0, rotatedFarCorner.getX());
+        int minZ = Math.min(0, rotatedFarCorner.getZ());
         CompoundTag tag = template.save(new CompoundTag());
         ListTag paletteTag;
         if (tag.contains(StructureTemplate.PALETTE_TAG, Tag.TAG_LIST)) {
@@ -350,9 +350,8 @@ public final class Level0PrefabPlace {
             CompoundTag b = blocksTag.getCompound(i);
             ListTag pos = b.getList(StructureTemplate.BLOCK_TAG_POS, Tag.TAG_INT);
             BlockPos local = new BlockPos(pos.getInt(0), pos.getInt(1), pos.getInt(2));
-            // Add originY so Y is in world coordinates, as in filterBlocks.
-            BlockPos rel = StructureTemplate.calculateRelativePosition(probe, local)
-                    .offset(0, originY, 0);
+            BlockPos rel = StructureTemplate.calculateRelativePosition(settings, local)
+                    .offset(-minX, originY, -minZ);
             int si = b.getInt(StructureTemplate.BLOCK_TAG_STATE);
             BlockState st = (si >= 0 && si < states.size() ? states.get(si)
                     : net.minecraft.world.level.block.Blocks.AIR.defaultBlockState())
@@ -394,23 +393,20 @@ public final class Level0PrefabPlace {
         return state;
     }
 
-    /** Places only this chunk's slice; false means the template is missing or empty. */
+    /** Places this chunk's slice from the planned footprint origin. */
     public static boolean tryPlacePrefab(ChunkAccess chunk, StructureTemplateManager templates,
                                           int minX, int minZ, long worldSeed, String style,
-                                          PrefabRooms.Prefab prefab, Rotation rotation, int baseX, int baseZ,
+                                          PrefabRooms.Prefab prefab, Rotation rotation, int ox, int oz,
                                           boolean paletteSwap, int originY) {
         StructureTemplate template = templates.getOrCreate(prefab.id());
-        if (template.getSize().getX() <= 0) {
+        if (!matchesPrefabSize(template, prefab)) {
             return false;
         }
-        Vec3i size = rotatedSize(prefab, rotation);
-        int ox = baseX + (CELL - size.getX()) / 2;
-        int oz = baseZ + (CELL - size.getZ()) / 2;
 
         // The cache stores relative X/Z and world Y; add ox/oz to translate.
         boolean airPlace = cfg().prefabAirPlace;
         List<StructureTemplate.StructureBlockInfo> infos =
-                blocksForPlacement(template, prefab, rotation, originY, airPlace);
+                blocksForPlacement(template, rotation, originY, airPlace);
         for (StructureTemplate.StructureBlockInfo info : infos) {
             BlockPos rp = info.pos();
             int wx = ox + rp.getX();

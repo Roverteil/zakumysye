@@ -4,6 +4,7 @@ import com.example.backrooms.Backrooms;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.RandomSource;
 
+import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
 
@@ -342,6 +343,10 @@ public class PrefabRooms {
             Map.entry(shortId(TRAP_LABYRINTH), TRAP_LABYRINTH),
             Map.entry(shortId(HANGING_GARDEN), HANGING_GARDEN),
             Map.entry(shortId(SILENT_ABYSS), SILENT_ABYSS));
+
+    public static Collection<Prefab> all() {
+        return BY_SHORT_ID.values();
+    }
 
     /** Registry lookup by lowercase NBT basename; empty means unregistered. */
     public static Optional<Prefab> byShortId(String id) {

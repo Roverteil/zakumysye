@@ -16,8 +16,7 @@ import static com.example.backrooms.world.gen.level0.Level0Seeds.*;
 
 /**
  * Level 0 prefab planning: selection, dimensions, and footprints.
- * Guards, regen, and debug use the plan without reading NBT. The actual bounding
- * box after legacy rotation can differ, and the template may be missing.
+ * Guards, regen, and debug use the plan without reading NBT.
  */
 public final class Level0Prefabs {
     /**
@@ -398,18 +397,22 @@ public final class Level0Prefabs {
         if (size.getX() > cfg().prefabMaxFootprint || size.getZ() > cfg().prefabMaxFootprint) {
             return null; // OVERCAP: warn in carveCell, not on this hot path.
         }
-        int bX = ccx * CELL;
-        int bZ = ccz * CELL;
-        int fx0 = bX + (CELL - size.getX()) / 2;
-        int fz0 = bZ + (CELL - size.getZ()) / 2;
-        return new int[]{fx0, fz0, fx0 + size.getX(), fz0 + size.getZ()};
+        return centeredPrefabFootprint(ccx * CELL, ccz * CELL, size);
+    }
+
+    public static int[] centeredPrefabFootprint(int baseX, int baseZ, Vec3i rotatedSize) {
+        int width = rotatedSize.getX();
+        int depth = rotatedSize.getZ();
+        int x0 = baseX + (CELL - width) / 2;
+        int z0 = baseZ + (CELL - depth) / 2;
+        return new int[]{x0, z0, x0 + width, z0 + depth};
     }
 
     /**
      * Prefab footprint covering block (wx,wz), or null. Scan cells within
      * cfg().prefabCoverRadius so neighbors see the claimed area of large prefabs
      * deterministically, without storage.
-     * This is the planned footprint, not the actual bounding box after legacy NBT rotation.
+     * The owner-cell gate can still clip the NBT inside this footprint.
      */
     public static int[] coveringFootprint(long worldSeed, int wx, int wz,
                                    java.util.function.Function<String, Integer> phaseForRoom) {
@@ -520,7 +523,7 @@ public final class Level0Prefabs {
      * Read-only plan for `debug room/geom`: `-` or
      * `id WxD rot=N [tall|-tall] [hole|-hole] rarity [dN] [lN]`.
      * Legacy omits rarity; dN requires depth>0, lN requires lift!=0.
-     * RNG matches carveCell. 90/270 swap planned X/Z without normalizing NBT.
+     * RNG matches carveCell.
      */
     public static String describePrefab(long worldSeed, int ccx, int ccz, int phase) {
         if (Level0Layout.isSpawnCell(ccx, ccz)) {

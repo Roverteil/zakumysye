@@ -10,6 +10,7 @@ import java.util.Optional;
 
 import static com.example.backrooms.world.gen.level0.Level0Constants.*;
 import static com.example.backrooms.world.gen.level0.Level0GenCtx.cfg;
+import static com.example.backrooms.world.gen.level0.Level0Prefabs.centeredPrefabFootprint;
 import static com.example.backrooms.world.gen.level0.Level0Prefabs.isPrefabCell;
 import static com.example.backrooms.world.gen.level0.Level0Prefabs.resolvePrefabCell;
 import static com.example.backrooms.world.gen.level0.Level0Prefabs.rotatedSize;
@@ -169,8 +170,7 @@ public final class Level0CellMath {
      * Keep RNG consumption in sync with carveCell: selection nextFloat, then b0
      * nextBoolean every time; b1 nextBoolean only in the prefab branch with
      * cfg().prefabNewChance; then dimensions. The prefab footprint is the rotated
-     * registry size centered in the cell, without reading templates. Actual legacy
-     * NBT rotation is not normalized to this rectangle.
+     * registry size centered in the cell, without reading templates.
      * Used by guards, debug, and neighboring connectors. A missing template can
      * also differ from this plan: carveCell falls back to a procedural room.
      */
@@ -200,9 +200,7 @@ public final class Level0CellMath {
                     && (size.getX() > cfg().prefabMaxFootprint || size.getZ() > cfg().prefabMaxFootprint)) {
                 // Fall through to the procedural rectangle below.
             } else {
-                int cx0 = bX + (CELL - size.getX()) / 2;
-                int cz0 = bZ + (CELL - size.getZ()) / 2;
-                return new int[]{cx0, cz0, cx0 + size.getX(), cz0 + size.getZ()};
+                return centeredPrefabFootprint(bX, bZ, size);
             }
         }
         int mx = 2 + r.nextInt(4);
