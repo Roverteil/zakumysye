@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "lit=true": {
+      "model": "backrooms:block/buzzing_lamp_on"
+    },
+    "lit=false": {
+      "model": "backrooms:block/buzzing_lamp_off"
+    }
+  }
+}

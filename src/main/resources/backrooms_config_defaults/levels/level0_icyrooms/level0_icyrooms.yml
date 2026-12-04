@@ -1,0 +1,79 @@
+# Backrooms Level 0 Icyrooms dimension and generation settings (icy palette).
+# Same sections as levels/level0/level0.yml, with independent values.
+# Changes require a game restart.
+# Probabilities range from 0.0 to 1.0. Dimensions are in blocks unless noted.
+# Dimensions must be whole numbers (2.0 is valid); invalid fields use Java defaults.
+
+rooms:
+  doors:
+    extraEdgeP: 0.35      # Add loops beyond the spanning tree.
+    secondDoorP: 0.15     # Add a second doorway on an open edge.
+    secondDoorTreeP: 0.10 # Same, for spanning-tree edges.
+    doorMargin: 2         # Door center margin: 0..15; keep at least 2 for a wall with a door frame.
+    doorMinGap: 5         # Minimum distance between door centers.
+    hallMinLen: 5         # Shorter edges get only a 3x4 doorway, with no hall.
+    farInset: false       # Rollback toggle for the far-end hall inset (leave false).
+  prefabs:
+    newChance: true       # Select prefabs by manifest (false uses legacy 30% odds and 2 rotations).
+    chance: 0.08          # Chance to try a prefab; an empty rarity pool yields a code-generated room.
+    clearFirst: true      # Clear the area before placing NBT.
+    airPlace: true        # Explicitly place AIR from NBT for pits.
+    footprintAnchor: true # Anchor prefabs by footprint.
+    tallShaft: true       # Tall prefabs, upper shell, and lamp block entities from NBT.
+    maxFootprint: 96      # Maximum NBT footprint.
+    coverRadius: 3        # Footprint coverage scan radius: 1..4 cells.
+  halls:
+    maxExt: 12            # Maximum lateral hall extension.
+    clipP: 0.45           # Clip halls against adjacent rooms.
+    snapReach: 6          # How far hall edges can extend to ordinary rooms: 0..32 blocks.
+  partitions:
+    enabled: true
+    skipP: 0.05
+    pairP: 0.70
+    lowP: 0.30
+    decorP: 0.50
+    neckLowP: 0.70
+    neckDecorP: 0.75
+    passW: 3
+  columns:
+    enabled: true
+    triggerP: 0.60
+    crossMin: 12
+    nextRowP: 0.40
+    sameFootP: 0.90
+    stopP: 0.15
+    jitterP: 0.15
+    decorP: 0.50
+
+lamps:
+  split: true
+  steadyP: 0.70
+  gridJitter: true
+  perLampRolls: true
+  ceilingP: 0.02
+  trapP: 0.005
+  spaceModes: true
+  debugHighP: false
+  pinkCarpet: false
+
+regen:
+  resetMargin: 2          # Reset margin: 0..16 blocks; larger values may affect neighbors.
+  playerNear: 48
+  reset: true
+  resync: true
+  skipSame: true
+  splitMass: true
+  dirtyResync: true
+  scheduler: true
+  loadBump: false
+  intervalTicks: 200
+  maxRoomsPerCycle: 3
+  radiusChunks: 8         # Candidate search radius: 1..16 chunks.
+  lambda: 0.0002083333
+  sightCorners: true
+  sightLevels: 2
+
+seclusion:
+  enabled: false      # Multiplayer seclusion (false allows normal multiplayer).
+  intervalTicks: 20   # Visibility and team update interval in ticks.
+  soundHalo: 16       # Sound halo radius for hidden players, in blocks.

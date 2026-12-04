@@ -1,0 +1,39 @@
+{
+  "temperature": 0.0,
+  "downfall": 0.5,
+  "has_precipitation": false,
+  "category": "none",
+  "temperature_modifier": "none",
+  "effects": {
+    "sky_color": 10260094,
+    "fog_color": 10260094,
+    "water_color": 4159204,
+    "water_fog_color": 329011,
+    "grass_color_modifier": "none",
+    "mood_sound": {
+      "sound": "backrooms:buzzing_lamp_ambient",
+      "tick_delay": 6000,
+      "block_search_extent": 8,
+      "offset": 2.0
+    }
+  },
+  "carvers": {
+    "air": []
+  },
+  "features": [
+    [], [], [], [], [], [], [], [], [], []
+  ],
+  "spawners": {
+    "monster": [],
+    "creature": [],
+    "ambient": [],
+    "axolotls": [],
+    "water_creature": [],
+    "water_ambient": [],
+    "misc": [],
+    "underground_water_creature": []
+  },
+  "spawn_costs": {},
+  "player_spawn_friendly": false,
+  "precipitation": "none"
+}

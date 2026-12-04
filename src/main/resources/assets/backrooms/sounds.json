@@ -1,0 +1,8 @@
+{
+  "buzzing_lamp_ambient": {
+    "subtitle": "subtitles.backrooms.buzzing_lamp_ambient",
+    "sounds": [
+      "backrooms:ambient/buzzing_lamp_ambient"
+    ]
+  }
+}

@@ -1,0 +1,82 @@
+# Backrooms Level 0 dimension and generation settings.
+# Level settings are independent of sublevels. Changes require a game restart.
+# Changes apply to new chunks; existing chunks update on their next phase bump.
+# Probabilities range from 0.0 to 1.0. Dimensions are in blocks unless noted.
+# CELL=32, Y levels, and RNG salts are fixed in code.
+# Dimensions must be whole numbers (2.0 is valid); invalid fields use Java defaults.
+
+rooms:
+  # Rooms are 12-24 blocks wide, linked by corridors and halls. The spanning tree keeps them connected.
+  doors:
+    extraEdgeP: 0.35      # Add loops beyond the spanning tree (fewer rooms with only 1-2 exits).
+    secondDoorP: 0.15     # Add a second doorway to the neighbor on an open edge.
+    secondDoorTreeP: 0.10 # Same, for spanning-tree edges.
+    doorMargin: 2         # Door center margin: 0..15; keep at least 2 for a wall with a door frame.
+    doorMinGap: 5         # Minimum distance between door centers on the same edge.
+    hallMinLen: 5         # Shorter edges get only a 3x4 doorway, with no hall.
+    farInset: false       # Rollback toggle for the far-end hall inset (leave false).
+  prefabs:
+    newChance: true       # Select prefabs by manifest (false uses legacy 30% odds and 2 rotations).
+    chance: 0.08          # Chance to try a prefab; an empty rarity pool yields a code-generated room.
+    clearFirst: true      # Clear before placing NBT (false can wipe walls after placement).
+    airPlace: true        # Explicitly place AIR from NBT for pits; false can leave empty rooms.
+    footprintAnchor: true # Anchor by footprint: clip/flank skips, internal edges, and over-cap handling.
+    tallShaft: true       # Tall prefabs, upper shell, and lamp block entities from NBT.
+    deepShaft: true       # Lower elevator shaft and shell for prefabs with depth (false ignores depth).
+    maxFootprint: 96      # Max NBT footprint; oversized prefabs warn and fall back to code-generated rooms.
+    coverRadius: 3        # Footprint coverage scan radius: 1..4 cells.
+  halls:
+    maxExt: 12            # Maximum lateral hall extension (tapered weights use /334 in code).
+    clipP: 0.45           # Clip halls against adjacent rooms, leaving prefabs alone.
+    snapReach: 6          # How far hall edges can extend to ordinary rooms: 0..32 blocks.
+  partitions:
+    enabled: true         # Toggle partitions and doorway trim.
+    skipP: 0.03           # Leave the room entirely free of partitions.
+    pairP: 0.75           # Partition chance for each wall pair (N-S / E-W).
+    lowP: 0.25            # Use a 3- or 4-block-high partition instead of a full-height wall.
+    decorP: 0.50          # Decorate the first layer.
+    neckLowP: 0.30        # Use lowered sections of doorway trim.
+    neckDecorP: 0.6       # Decorate doorway trim.
+    passW: 3              # Opening width in a partition.
+  columns:
+    enabled: true         # Toggle hall columns.
+    triggerP: 0.60        # Column chance per eligible component.
+    crossMin: 12          # Minimum size threshold at hall intersections.
+    nextRowP: 0.40        # Chance of each additional row, up to 3 rows.
+    sameFootP: 0.90       # Reuse the same footprint for the next row.
+    stopP: 0.15           # Chance to stop after each column, starting with the third.
+    jitterP: 0.15         # Shift a column one block sideways from its row.
+    decorP: 0.40          # Use decorative wallpaper on the column cell.
+
+lamps:
+  split: true             # Split lamps into buzzing and steady types (steadyP controls the steady share).
+  steadyP: 0.70           # Share of steady lamps when split is enabled.
+  gridJitter: true        # Jitter the lamp grid (false uses strict multiples of 5).
+  perLampRolls: true      # Roll ceiling and trap replacements per position (otherwise only split).
+  ceilingP: 0.02          # Replace a lamp with a ceiling block.
+  trapP: 0.005            # Replace a normal lamp with a trap.
+  spaceModes: true        # Apply DARK/BROKEN/TRAP modes to entire rooms or corridors.
+  debugHighP: false       # Debug: use 20% mode odds instead of 0.5%.
+  pinkCarpet: false       # Pink corridor floors (formerly a debug visual).
+
+regen:
+  resetMargin: 2          # Reset margin around each cell: 0..16 blocks; larger values may affect neighbors.
+  playerNear: 8           # Protect nearby players: 8 for level0, 48 for Icyrooms and the Java default.
+  reset: true             # Reset the block mass; false is an emergency rollback that can leave old-phase remnants.
+  resync: true            # Send updated slices to clients after recarving.
+  skipSame: true          # Skip unchanged blocks; false always writes as before.
+  splitMass: true         # Fill playable layers 31..37, plus 0..30 for deep/hole phases; false always fills 0..37.
+  dirtyResync: true       # Resync, relight, and follow up only on changed areas and chunks; false processes the whole chunk and square.
+  scheduler: true         # Schedule phase bumps on ServerTick; loadBump controls legacy bumps separately.
+  loadBump: false         # Legacy phase bump on chunk load.
+  intervalTicks: 200      # Scheduler attempt interval (200 ticks = 10 seconds).
+  maxRoomsPerCycle: 3     # Phase bump budget per cycle.
+  radiusChunks: 3         # Candidate search radius: 1..16 chunks (Java default 8).
+  lambda: 0.0002083333    # Rate is about 1/4800; delays clamp to 10 seconds through 8 minutes. Valid rate: [1e-6,1].
+  sightCorners: true      # Check visibility at the corners and center (false checks only the center).
+  sightLevels: 2          # Sample heights: 1..2 (room bottom and top).
+
+seclusion:
+  enabled: true      # Level 0 multiplayer seclusion (false allows normal multiplayer).
+  intervalTicks: 20   # Visibility and team update interval (20 ticks = 1 second).
+  soundHalo: 16       # Sound halo radius for hidden players, in blocks.

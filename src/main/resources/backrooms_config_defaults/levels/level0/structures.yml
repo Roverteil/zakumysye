@@ -1,0 +1,213 @@
+# Backrooms Level 0 prefab structures.
+# Key: .nbt filename without the extension (data/backrooms/structures/level0/*.nbt).
+# Entry fields (missing or null means default): enabled (false), rarity (f_zero),
+# height (NBT height; larger values leave air above the structure below the ceiling),
+# depth (elevator: place NBT at FLOOR_Y-D and mirror the upper shell below;
+#   capped at 29 to fit the floor slab and glitch cap underneath; 0/null keeps normal placement),
+# lift (shift NBT vertically from normal placement;
+#   0/null leaves it unchanged, negative lowers it, and positive raises it;
+#   applied after depth: origin = FLOOR_Y-D+lift; both shells move with the NBT;
+#   clamped to world bounds: origin >= 2, top cap <= 255),
+# palette (true replaces blocks to match the sublevel style).
+# New NBT files need registration in PrefabRooms and an entry with enabled: true and a rarity other than f_zero.
+# Changes require a game restart.
+pillar_room:
+  enabled: true
+  rarity: f_common
+cross_room:
+  enabled: true
+  rarity: f_common
+hole_room:
+  enabled: true
+  rarity: f_uncommon
+tall_hall:
+  enabled: true
+  rarity: f_rare
+# Example overrides (all fields are optional):
+# my_hall:
+#   enabled: true
+#   rarity: f_epic
+#   height: 10      # Taller than the NBT: leave air above the structure, then add the ceiling.
+#   lift: -2        # Lower by 2 blocks (default 0 leaves placement unchanged).
+#   palette: false  # Do not replace blocks to match the sublevel style.
+four_pillars:
+  enabled: true
+  rarity: f_common
+pillar_grid:
+  enabled: true
+  rarity: f_common
+cross_walls:
+  enabled: true
+  rarity: f_common
+t_partition:
+  enabled: true
+  rarity: f_common
+l_corner:
+  enabled: true
+  rarity: f_common
+twin_walls:
+  enabled: true
+  rarity: f_common
+lonely_column:
+  enabled: true
+  rarity: f_common
+broken_light:
+  enabled: true
+  rarity: f_common
+flicker_corners:
+  enabled: true
+  rarity: f_common
+decor_stripe:
+  enabled: true
+  rarity: f_common
+charred_corner:
+  enabled: true
+  rarity: f_common
+bench_plaza:
+  enabled: true
+  rarity: f_common
+alley_six:
+  enabled: true
+  rarity: f_common
+silent_empty:
+  enabled: true
+  rarity: f_common
+offset_pair:
+  enabled: true
+  rarity: f_common
+spiral_thin:
+  enabled: true
+  rarity: f_uncommon
+square_ring:
+  enabled: true
+  rarity: f_uncommon
+maze_quad:
+  enabled: true
+  rarity: f_uncommon
+hole_framed:
+  enabled: true
+  rarity: f_uncommon
+hole_corner:
+  enabled: true
+  rarity: f_uncommon
+double_hole:
+  enabled: true
+  rarity: f_uncommon
+mixed_materials:
+  enabled: true
+  rarity: f_uncommon
+trap_center:
+  enabled: true
+  rarity: f_uncommon
+chess_columns:
+  enabled: true
+  rarity: f_uncommon
+zigzag_wall:
+  enabled: true
+  rarity: f_uncommon
+window_wall:
+  enabled: true
+  rarity: f_uncommon
+decor_arches:
+  enabled: true
+  rarity: f_uncommon
+beam_ceiling:
+  enabled: true
+  rarity: f_uncommon
+half_dark:
+  enabled: true
+  rarity: f_uncommon
+pillar_circle:
+  enabled: true
+  rarity: f_uncommon
+carpet_bridges:
+  enabled: true
+  rarity: f_rare
+  lift: -1
+pit_avenue:
+  enabled: true
+  rarity: f_rare
+checker_holes:
+  enabled: true
+  rarity: f_rare
+border_maze:
+  enabled: true
+  rarity: f_rare
+tall_gate:
+  enabled: true
+  rarity: f_rare
+twin_towers:
+  enabled: true
+  rarity: f_rare
+charred_scar:
+  enabled: true
+  rarity: f_rare
+lamp_forest:
+  enabled: true
+  rarity: f_rare
+mirror_pockets:
+  enabled: true
+  rarity: f_rare
+honeycomb:
+  enabled: true
+  rarity: f_rare
+bridge_chasm:
+  enabled: true
+  rarity: f_rare
+flicker_opera:
+  enabled: true
+  rarity: f_rare
+decor_temple:
+  enabled: true
+  rarity: f_rare
+anchor_shrine:
+  enabled: true
+  rarity: f_rare
+cap_bunker:
+  enabled: true
+  rarity: f_rare
+wallpaper_village:
+  enabled: true
+  rarity: f_epic
+spiral_tower:
+  enabled: true
+  rarity: f_epic
+colosseum:
+  enabled: true
+  rarity: f_epic
+island_chain:
+  enabled: true
+  rarity: f_epic
+dark_cathedral:
+  enabled: true
+  rarity: f_epic
+charred_quarter:
+  enabled: true
+  rarity: f_epic
+mirror_palace:
+  enabled: true
+  rarity: f_epic
+step_pyramid:
+  enabled: true
+  rarity: f_epic
+long_corridor:
+  enabled: true
+  rarity: f_epic
+deep_well:
+  enabled: true
+  rarity: f_epic
+eye_room:
+  enabled: true
+  rarity: f_epic
+chess_battle:
+  enabled: true
+  rarity: f_epic
+trap_labyrinth:
+  enabled: true
+  rarity: f_epic
+hanging_garden:
+  enabled: true
+  rarity: f_epic
+silent_abyss:
+  enabled: true
+  rarity: f_epic

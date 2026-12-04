@@ -1,0 +1,196 @@
+plugins {
+    id 'eclipse'
+    id 'idea'
+    id 'maven-publish'
+    id 'net.minecraftforge.gradle' version '6.0.54'
+}
+
+version = mod_version
+group = mod_group_id
+base { archivesName = mod_id }
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+minecraft {
+    mappings channel: mapping_channel, version: mapping_version
+    copyIdeResources = true
+    runs {
+        configureEach {
+            workingDirectory project.file('run')
+            property 'forge.logging.markers', 'REGISTRIES'
+            property 'forge.logging.console.level', 'debug'
+            property 'forge.enabledGameTestNamespaces', mod_id
+            mods {
+                "${mod_id}" { source sourceSets.main }
+            }
+        }
+        client { }
+        server { args '--nogui' }
+        // Separate from the offline regression suite: requires registered GameTests.
+        gameTestServer { }
+        data {
+            workingDirectory project.file('run-data')
+            args '--mod', mod_id, '--all', '--output', file('src/generated/resources/'),
+                    '--existing', file('src/main/resources/')
+        }
+    }
+}
+
+sourceSets.main.resources { srcDir 'src/generated/resources' }
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+}
+
+tasks.named('processResources', ProcessResources).configure {
+    def replacements = [
+            minecraft_version: minecraft_version, minecraft_version_range: minecraft_version_range,
+            forge_version: forge_version, forge_version_range: forge_version_range,
+            loader_version_range: loader_version_range,
+            mod_id: mod_id, mod_name: mod_name, mod_license: mod_license, mod_version: mod_version,
+            mod_authors: mod_authors, mod_description: mod_description,
+    ]
+    inputs.properties replacements
+    filesMatching('META-INF/mods.toml') { expand replacements }
+}
+
+tasks.named('jar', Jar).configure {
+    from(files('LICENSE', 'ASSET-LICENSE.md', 'credits.md')) { into 'META-INF' }
+    manifest {
+        attributes([
+                'Specification-Title': mod_id,
+                'Specification-Vendor': mod_authors,
+                'Specification-Version': '1',
+                'Implementation-Title': project.name,
+                'Implementation-Version': project.version,
+                'Implementation-Vendor': mod_authors,
+        ])
+    }
+    // Avoid embedding build time: identical inputs should produce identical archives.
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    finalizedBy 'reobfJar'
+}
+
+publishing {
+    publications {
+        register('mavenJava', MavenPublication) { artifact jar }
+    }
+    repositories { maven { url = layout.projectDirectory.dir('mcmodsrepo').asFile.toURI() } }
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+// Main-style regression tests use the mapped API without launching Forge or a world.
+def regressionMains = [
+        configRegression: 'com.example.backrooms.config.ConfigRegressionMain',
+        relightQueueRegression: 'com.example.backrooms.command.RelightWorkQueueTest',
+        lampGeometryRegression: 'com.example.backrooms.world.gen.level0.Level0LampGeometryTest',
+        blockOpsRegression: 'com.example.backrooms.world.gen.level0.Level0BlockOpsTest',
+        prefabCacheRegression: 'com.example.backrooms.world.gen.level0.Level0PrefabCacheTest',
+        partitionsRegression: 'com.example.backrooms.world.gen.level0.Level0PartitionsTest',
+        baseColumnRegression: 'com.example.backrooms.world.gen.Level0BaseColumnTest',
+        prefabLegacyRegression: 'com.example.backrooms.world.gen.PrefabRoomsLegacyTest',
+        seclusionStateRegression: 'com.example.backrooms.seclusion.SeclusionStateTest',
+        seclusionNetworkRegression: 'com.example.backrooms.seclusion.SeclusionNetworkTest',
+        seclusionTeamsRegression: 'com.example.backrooms.seclusion.SeclusionTeamsTest',
+        seclusionConvergenceRegression: 'com.example.backrooms.seclusion.SeclusionConvergenceTest',
+        seclusionTrackingRegression: 'com.example.backrooms.seclusion.SeclusionTrackingLayoutTest',
+        regenHelpersRegression: 'com.example.backrooms.world.level0.Level0RegenHelpersTest',
+        saveDataRegression: 'com.example.backrooms.world.level0.Level0SaveDataTest',
+        regenBookkeepingRegression: 'com.example.backrooms.world.level0.Level0RegenBookkeepingTest',
+        regenLifecycleRegression: 'com.example.backrooms.world.level0.Level0RegenLifecycleTest',
+        regenLogRegression: 'com.example.backrooms.world.level0.Level0LogTest',
+        regenPlayerPolicyRegression: 'com.example.backrooms.world.level0.Level0RegenPlayerPolicyTest',
+        handlePublicationRegression: 'com.example.backrooms.world.level0.Level0HandlePublicationTest',
+        catchupQueueRegression: 'com.example.backrooms.world.level0.Level0CatchupQueueTest',
+        catchupProgressRegression: 'com.example.backrooms.world.level0.Level0CatchupProgressTest',
+]
+regressionMains.each { taskName, entryPoint ->
+    tasks.register(taskName, JavaExec) {
+        group = 'verification'
+        dependsOn tasks.named('testClasses')
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = entryPoint
+        javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(17) }
+        jvmArgs '-ea', '-Dlog4j2.disableJmx=true', '-Dfile.encoding=UTF-8'
+        def scratch = layout.buildDirectory.dir("regression/${taskName}")
+        workingDir scratch
+        doFirst { scratch.get().asFile.mkdirs() }
+        if (taskName == 'configRegression') { args projectDir.absolutePath }
+        if (taskName == 'seclusionTrackingRegression') {
+            dependsOn 'createMcpToSrg'
+            args layout.buildDirectory.file('createMcpToSrg/output.tsrg').get().asFile.absolutePath
+        }
+    }
+}
+tasks.register('regressionTest') {
+    group = 'verification'
+    description = 'Runs isolated Java regression mains (no game/server).'
+    dependsOn regressionMains.keySet()
+}
+// There is no JUnit suite: make `test` run the actual main-style checks instead
+// of reporting an empty successful Test task or loading an unused test framework.
+tasks.named('test').configure {
+    dependsOn 'regressionTest'
+    enabled = false
+}
+
+def check = tasks.named('check')
+check.configure { dependsOn 'regressionTest' }
+
+// The Python tools are local-only; public checkouts still run all Java regressions.
+def python = providers.gradleProperty('pythonExecutable').orElse(
+        System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('windows') ? 'py' : 'python3')
+[
+        prefabToolsTest: 'tools/prefab-maker/tests',
+        oracleToolsTest: 'tools/level0-oracle/tests',
+        resourceToolsTest: 'tools/tests',
+        resourceCheck: 'tools/check_resources.py',
+].each { taskName, path ->
+    def script = taskName == 'resourceCheck'
+    if (script ? !file(path).isFile() : !file(path).isDirectory()) { return }
+    def verificationTask = tasks.register(taskName, Exec) {
+        group = 'verification'
+        workingDir projectDir
+        def arguments = script ? [path] : ['-m', 'unittest', 'discover', '-s', path, '-v']
+        commandLine([python.get(), '-B', '-X', 'utf8'] + arguments)
+        environment 'JAVA_HOME', javaToolchains.launcherFor {
+            languageVersion = JavaLanguageVersion.of(17)
+        }.get().metadata.installationPath.asFile.absolutePath
+    }
+    check.configure { dependsOn verificationTask }
+}
+
+if (file('tools/level0-oracle/genvectors/GenVectors.java').isFile()
+        && file('tools/level0-oracle/sweep_check.py').isFile()) {
+    def oracleClasses = layout.buildDirectory.dir('oracle/classes')
+    tasks.register('compileOracle', JavaCompile) {
+        dependsOn tasks.named('classes')
+        source fileTree('tools/level0-oracle/genvectors') { include '*.java' }
+        classpath = sourceSets.main.runtimeClasspath
+        destinationDirectory = oracleClasses
+        options.release = 17
+    }
+    tasks.register('prepareOracle') {
+        group = 'verification'
+        description = 'Compiles GenVectors and writes the local UTF-8 oracle classpath.'
+        dependsOn 'compileOracle'
+        def target = file('tools/level0-oracle/genvectors/cp.txt')
+        outputs.file target
+        // Runtime classpath may change independently of the harness sources.
+        outputs.upToDateWhen { false }
+        doLast {
+            target.setText(files(oracleClasses, sourceSets.main.runtimeClasspath).asPath, 'UTF-8')
+        }
+    }
+    tasks.register('oracleSweep', Exec) {
+        group = 'verification'
+        description = 'Compares Java and Python geometry vectors; does not inspect chunk placement.'
+        dependsOn 'prepareOracle'
+        workingDir projectDir
+        commandLine python.get(), '-B', '-X', 'utf8', 'tools/level0-oracle/sweep_check.py'
+        environment 'ORACLE_JAVA', javaToolchains.launcherFor {
+            languageVersion = JavaLanguageVersion.of(17)
+        }.get().executablePath.asFile.absolutePath
+    }
+}

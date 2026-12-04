@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "backrooms:block/wet_carpet_block/wet_carpet_yellow"
+  }
+}

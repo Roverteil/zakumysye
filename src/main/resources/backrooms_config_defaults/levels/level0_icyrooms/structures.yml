@@ -1,0 +1,13 @@
+# Backrooms Level 0 Icyrooms prefab structures.
+# Missing entries inherit unchanged from level0 (inherit defaults to true).
+# An empty file uses the same prefabs as level0, with icy block replacements
+# where the entry has palette: true.
+# Missing or null fields inherit; depth: 0 and lift: 0 explicitly clear base values.
+# Examples (commented out so this file inherits everything):
+# tall_hall:
+#   inherit: false  # Do not inherit from level0; disabled unless enabled explicitly.
+# my_ice_hall:
+#   enabled: true
+#   rarity: f_epic
+#   lift: -1      # Lower by 1 block; other unspecified fields inherit from level0.
+#   palette: false  # Place NBT blocks as-is, without icy replacements.

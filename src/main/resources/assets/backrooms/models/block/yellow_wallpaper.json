@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_column",
+  "textures": {
+    "end": "backrooms:block/yellow_wallpaper_top",
+    "side": "backrooms:block/yellow_wallpaper"
+  }
+}

@@ -1,0 +1,20 @@
+# Backrooms global mod settings.
+# Copied from the bundled defaults on first launch (config/backrooms/main.yml).
+# Missing files are recreated; existing files are never overwritten. Changes require a restart.
+
+# Master switch. When false, dimensions generate as solid blocks with no rooms,
+# and automatic instability and multiplayer seclusion are disabled.
+modEnabled: true
+# Log configuration loading in detail. Generation logs use a separate log level.
+debugLogging: false
+
+# Rarity weights after the prefab branch is selected.
+# The branch is selected by chance in levels/<alias>/<alias>.yml (default 8%).
+# All six weights must sum to 1.0 or this section falls back to the defaults.
+prefabRarities:
+  f_zero: 0.0       # Disabled tier (default for unlisted prefabs); ignored by locate.
+  f_special: 0.05
+  f_epic: 0.05
+  f_rare: 0.15
+  f_uncommon: 0.30
+  f_common: 0.45

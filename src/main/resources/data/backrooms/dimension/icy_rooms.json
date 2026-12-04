@@ -1,0 +1,11 @@
+{
+  "type": "backrooms:level0",
+  "generator": {
+    "type": "backrooms:level0",
+    "biome_source": {
+      "type": "minecraft:fixed",
+      "biome": "backrooms:icy_rooms"
+    },
+    "style": "backrooms:icy_rooms"
+  }
+}

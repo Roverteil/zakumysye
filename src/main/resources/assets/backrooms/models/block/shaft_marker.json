@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "backrooms:block/wet_carpet_block/wet_carpet_yellow",
+    "particle": "backrooms:block/wet_carpet_block/wet_carpet_yellow"
+  }
+}

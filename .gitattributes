@@ -1,0 +1,5 @@
+* text=auto
+
+# Preserve each Gradle wrapper script's native line endings.
+/gradlew text eol=lf
+/gradlew.bat text eol=crlf

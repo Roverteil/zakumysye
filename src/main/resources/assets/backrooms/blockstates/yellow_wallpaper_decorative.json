@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "axis=y": {
+      "model": "backrooms:block/yellow_wallpaper_decorative"
+    },
+    "axis=z": {
+      "model": "backrooms:block/yellow_wallpaper_decorative_horizontal",
+      "x": 90
+    },
+    "axis=x": {
+      "model": "backrooms:block/yellow_wallpaper_decorative_horizontal",
+      "x": 90,
+      "y": 90
+    }
+  }
+}

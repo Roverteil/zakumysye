@@ -1,0 +1,12 @@
+{
+  "replace": false,
+  "values": [
+    "backrooms:yellow_office_ceiling",
+    "backrooms:buzzing_lamp",
+    "backrooms:steady_buzzing_lamp",
+    "backrooms:buzzing_lamp_broken",
+    "backrooms:trap_lamp",
+    "backrooms:reality_anchor",
+    "backrooms:deactivated_reality_anchor"
+  ]
+}

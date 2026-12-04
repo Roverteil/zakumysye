@@ -1,0 +1,7 @@
+{
+  "_comment": "Documented fallback: author texture backrooms:block/deactivated_reality_anchor is missing; use vanilla cracked_stone_bricks without supplying replacement artwork.",
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "minecraft:block/cracked_stone_bricks"
+  }
+}

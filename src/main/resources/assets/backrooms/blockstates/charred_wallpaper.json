@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "axis=y": {
+      "model": "backrooms:block/charred_wallpaper"
+    },
+    "axis=z": {
+      "model": "backrooms:block/charred_wallpaper_horizontal",
+      "x": 90
+    },
+    "axis=x": {
+      "model": "backrooms:block/charred_wallpaper_horizontal",
+      "x": 90,
+      "y": 90
+    }
+  }
+}

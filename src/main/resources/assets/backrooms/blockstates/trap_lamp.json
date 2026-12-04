@@ -1,0 +1,28 @@
+{
+  "variants": {
+    "brightness=1,lit=true": {
+      "model": "backrooms:block/buzzing_lamp_on"
+    },
+    "brightness=2,lit=true": {
+      "model": "backrooms:block/buzzing_lamp_on"
+    },
+    "brightness=3,lit=true": {
+      "model": "backrooms:block/buzzing_lamp_on"
+    },
+    "brightness=4,lit=true": {
+      "model": "backrooms:block/buzzing_lamp_on"
+    },
+    "brightness=1,lit=false": {
+      "model": "backrooms:block/buzzing_lamp_off"
+    },
+    "brightness=2,lit=false": {
+      "model": "backrooms:block/buzzing_lamp_off"
+    },
+    "brightness=3,lit=false": {
+      "model": "backrooms:block/buzzing_lamp_off"
+    },
+    "brightness=4,lit=false": {
+      "model": "backrooms:block/buzzing_lamp_off"
+    }
+  }
+}
