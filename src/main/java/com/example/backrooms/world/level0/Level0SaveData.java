@@ -1,5 +1,6 @@
 package com.example.backrooms.world.level0;
 
+import com.example.backrooms.world.gen.Level0ChunkGenerator.DoorWallColumn;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -17,9 +18,13 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 
 import java.io.File;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
 /**
  * Persistent Level 0 instability state, stored per dimension.
@@ -50,6 +55,7 @@ public class Level0SaveData extends SavedData {
     private final Map<Long, Map<String, Integer>> carved = new HashMap<>();
     private final Map<Long, Map<Owner, Level0PrefabSliceStamp>> prefabSlices = new HashMap<>();
     private final LongSet sliceTracking = new LongOpenHashSet();
+    private final Map<Long, Set<DoorWallColumn>> backedDoorWalls = new HashMap<>();
 
     /** Omit phase 0 entries from Rooms and Carved. */
     public static final boolean SAVE_HYGIENE_ENABLED = true;
@@ -185,6 +191,19 @@ public class Level0SaveData extends SavedData {
                 data.sliceTracking.add(chunk);
             }
         }
+        ListTag doorList = tag.getList("BackedDoorWalls", Tag.TAG_COMPOUND);
+        for (int i = 0; i < doorList.size(); i++) {
+            CompoundTag t = doorList.getCompound(i);
+            long chunk = t.getLong("Chunk");
+            ChunkPos cp = new ChunkPos(chunk);
+            for (int packed : t.getIntArray("Columns")) {
+                if (packed < 0 || packed >= 512) continue;
+                data.backedDoorWalls.computeIfAbsent(chunk, ignored -> new HashSet<>()).add(
+                        new DoorWallColumn(cp.getMinBlockX() + (packed & 15),
+                                cp.getMinBlockZ() + ((packed >>> 4) & 15),
+                                Level0Constants.WALL_MIN_Y + 1 + (packed >>> 8)));
+            }
+        }
         data.rebuildFrozenCacheLocked();
         if (droppedRooms > 0 || droppedCarved > 0) {
             Level0Log.debug("save hygiene: dropped {} phase-0 rooms, {} phase-0 carved entries on load",
@@ -257,6 +276,16 @@ public class Level0SaveData extends SavedData {
         }
         tag.put("PrefabSlices", sliceList);
         tag.putLongArray("PrefabSliceTracking", sliceTracking.toLongArray());
+        ListTag doorList = new ListTag();
+        for (var entry : backedDoorWalls.entrySet()) {
+            CompoundTag t = new CompoundTag();
+            t.putLong("Chunk", entry.getKey());
+            t.putIntArray("Columns", entry.getValue().stream().mapToInt(column ->
+                    (column.x() & 15) | ((column.z() & 15) << 4)
+                            | ((column.lowHeight() - Level0Constants.WALL_MIN_Y - 1) << 8)).sorted().toArray());
+            doorList.add(t);
+        }
+        if (!doorList.isEmpty()) tag.put("BackedDoorWalls", doorList);
         return tag;
     }
 
@@ -280,6 +309,45 @@ public class Level0SaveData extends SavedData {
         } else {
             prefabSlices.put(chunk, Map.copyOf(slices));
         }
+        setDirty();
+    }
+
+    public synchronized boolean hasBackedDoorWall(long chunk, DoorWallColumn column) {
+        return backedDoorWalls.getOrDefault(chunk, Set.of()).contains(column);
+    }
+
+    public synchronized boolean hasBackedDoorWalls(long chunk) {
+        return backedDoorWalls.containsKey(chunk);
+    }
+
+    public void recordBackedDoorWalls(long chunk, Collection<DoorWallColumn> columns) {
+        replaceBackedDoorWalls(chunk, ignored -> true, columns);
+    }
+
+    public synchronized void replaceBackedDoorWalls(long chunk, Predicate<DoorWallColumn> replaced,
+                                                     Collection<DoorWallColumn> generated) {
+        Set<DoorWallColumn> previous = backedDoorWalls.getOrDefault(chunk, Set.of());
+        if (previous.isEmpty() && generated.isEmpty()) return;
+        var result = new HashSet<>(previous);
+        result.removeIf(replaced);
+        Rect bounds = Rect.chunk(new ChunkPos(chunk));
+        for (DoorWallColumn column : generated) {
+            if (bounds.contains(column.x(), column.z())
+                    && column.lowHeight() > Level0Constants.WALL_MIN_Y
+                    && column.lowHeight() < Level0Constants.WALL_MAX_Y) result.add(column);
+        }
+        if (result.equals(previous)) return;
+        if (result.isEmpty()) backedDoorWalls.remove(chunk);
+        else backedDoorWalls.put(chunk, result);
+        setDirty();
+    }
+
+    public synchronized void forgetBackedDoorWall(BlockPos pos) {
+        if (pos.getY() < Level0Constants.WALL_MIN_Y || pos.getY() > Level0Constants.WALL_MAX_Y) return;
+        long chunk = new ChunkPos(pos).toLong();
+        var columns = backedDoorWalls.get(chunk);
+        if (columns == null || !columns.removeIf(column -> column.x() == pos.getX() && column.z() == pos.getZ())) return;
+        if (columns.isEmpty()) backedDoorWalls.remove(chunk);
         setDirty();
     }
 

@@ -3,12 +3,14 @@ package com.example.backrooms.world.gen.level0;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 import com.example.backrooms.block.Blocks;
 import com.example.backrooms.world.gen.Level0Layout;
 import com.example.backrooms.world.gen.LevelPalettes;
 import com.example.backrooms.world.gen.level0.Level0Partitions.PartitionLayout;
+import com.example.backrooms.world.gen.level0.Level0PrefabSlices.Rect;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.RotatedPillarBlock;
@@ -929,8 +931,12 @@ public final class Level0Columns {
     public static void applyColumnComponents(ChunkAccess chunk, int minX, int minZ,
                                               long worldSeed, String style,
                                               Function<String, Integer> phaseForRoom) {
-        List<ColumnComponent> comps = planColumnDomain(worldSeed,
-                Math.floorDiv(minX, CELL), Math.floorDiv(minZ, CELL), phaseForRoom);
+        applyColumnComponents(chunk, minX, minZ, worldSeed, style, planColumnDomain(worldSeed,
+                Math.floorDiv(minX, CELL), Math.floorDiv(minZ, CELL), phaseForRoom));
+    }
+
+    public static void applyColumnComponents(ChunkAccess chunk, int minX, int minZ, long worldSeed,
+                                              String style, List<ColumnComponent> comps) {
         if (comps.isEmpty()) {
             return;
         }
@@ -942,24 +948,36 @@ public final class Level0Columns {
 
     static void placeColumnSlice(ChunkAccess chunk, int minX, int minZ, long worldSeed,
                                  List<ColumnComponent> comps, BlockState wall, BlockState decor) {
+        Rect bounds = new Rect(minX, minZ, minX + 16, minZ + 16);
         for (ColumnComponent c : comps) {
-            if (c.x0 >= minX + 16 || c.x1 < minX || c.z0 >= minZ + 16 || c.z1 < minZ) continue;
+            if (!intersects(c, bounds)) continue;
             RandomSource rDec = RandomSource.create(columnCompSeed(worldSeed, c.members, COLUMN_DECOR_SALT));
-            for (ColumnRow row : c.rows) {
-                List<int[]> sorted = new ArrayList<>(row.feet);
-                sorted.sort((a, b) -> a[0] != b[0] ? Integer.compare(a[0], b[0]) : Integer.compare(a[1], b[1]));
-                for (int[] f : sorted) {
-                    // Roll before clipping so every slice gets the same trim.
-                    boolean useDecor = rDec.nextFloat() < cfg().colDecorP;
-                    for (int wx = Math.max(f[0], minX); wx < Math.min(f[0] + row.foot, minX + 16); wx++) {
-                        for (int wz = Math.max(f[1], minZ); wz < Math.min(f[1] + row.foot, minZ + 16); wz++) {
-                            setLocal(chunk, minX, minZ, wx, wz, WALL_MIN_Y, useDecor ? decor : wall);
-                            for (int y = WALL_MIN_Y + 1; y <= WALL_MAX_Y; y++) {
-                                setLocal(chunk, minX, minZ, wx, wz, y, wall);
-                            }
+            forEachFootprint(c, foot -> {
+                // Roll before clipping so every slice gets the same trim.
+                boolean useDecor = rDec.nextFloat() < cfg().colDecorP;
+                Rect clipped = foot.intersection(bounds);
+                for (int wx = clipped.x0(); wx < clipped.x1(); wx++) {
+                    for (int wz = clipped.z0(); wz < clipped.z1(); wz++) {
+                        setLocal(chunk, minX, minZ, wx, wz, WALL_MIN_Y, useDecor ? decor : wall);
+                        for (int y = WALL_MIN_Y + 1; y <= WALL_MAX_Y; y++) {
+                            setLocal(chunk, minX, minZ, wx, wz, y, wall);
                         }
                     }
                 }
+            });
+        }
+    }
+
+    static boolean intersects(ColumnComponent c, Rect bounds) {
+        return c.x0 < bounds.x1() && c.x1 >= bounds.x0() && c.z0 < bounds.z1() && c.z1 >= bounds.z0();
+    }
+
+    static void forEachFootprint(ColumnComponent component, Consumer<Rect> visit) {
+        for (ColumnRow row : component.rows) {
+            List<int[]> sorted = new ArrayList<>(row.feet);
+            sorted.sort((a, b) -> a[0] != b[0] ? Integer.compare(a[0], b[0]) : Integer.compare(a[1], b[1]));
+            for (int[] f : sorted) {
+                visit.accept(new Rect(f[0], f[1], f[0] + row.foot, f[1] + row.foot));
             }
         }
     }

@@ -71,6 +71,7 @@
   "commands.backrooms.debug.bump.spawn": "Spawn cell [%1$s, %2$s] is stable and cannot be bumped.",
   "commands.backrooms.debug.bump.stale": "Cell [%1$s, %2$s] has stale loaded slices. Catch-up queued; bump deferred.",
   "commands.backrooms.debug.bump.frozen": "Cell [%1$s, %2$s] is frozen by an anchor or spawn and cannot be bumped.",
+  "commands.backrooms.debug.bump.door_blocked": "Cell [%1$s, %2$s] was not bumped: a neighboring doorway cannot be safely updated.",
   "commands.backrooms.debug.bump.success": "Bumped room %1$s from phase %2$s to phase %3$s.",
   "commands.backrooms.debug.light": "Light at [%1$s]: block %2$s, sky %3$s. Lamps within 8 blocks on X/Z: %4$s total, %5$s lit.",
   "commands.backrooms.debug.shaft.column": "Shaft at X/Z [%1$s, %2$s], column from Y=%3$s down to 0: %4$s",

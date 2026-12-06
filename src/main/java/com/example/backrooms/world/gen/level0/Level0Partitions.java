@@ -18,7 +18,7 @@ import static com.example.backrooms.world.gen.level0.Level0Seeds.mixSeed;
 
 /**
  * Level 0 interior partitions and doorway trim.
- * The plan uses coordinates; lowering walls checks neighboring blocks for backing.
+ * Lowering uses planned backing, not neighboring chunks.
  * Connectors carve through partitions afterward.
  */
 public final class Level0Partitions {
@@ -55,6 +55,17 @@ public final class Level0Partitions {
             this.rx1 = rx1;
             this.rz1 = rz1;
         }
+
+        public boolean fullBeforeLowering(int x, int z) {
+            if (x < rx0 || x >= rx1 || z < rz0 || z >= rz1) return true;
+            for (int[] pass : passes) {
+                if (pass[0] == 1 ? x == pass[1] && z >= pass[2] && z <= pass[3]
+                        : z == pass[1] && x >= pass[2] && x <= pass[3]) return false;
+            }
+            for (int line : nsX) if (line == x) return true;
+            for (int line : ewZ) if (line == z) return true;
+            return false;
+        }
     }
 
     /**
@@ -62,7 +73,7 @@ public final class Level0Partitions {
      * Null means no partitions: disabled, skipped by a roll, neither pair selected,
      * or not enough room. Probabilities and passage width come from cfg().
      * Up to two parallel walls per orientation; every segment must fit a partPassW passage.
-     * Applying low walls still depends on the actual hasFullBacking result.
+     * Applying low walls preserves any column backed by the full-height plan.
      */
     public static PartitionLayout computePartitions(long worldSeed, int ccx, int ccz, int phase,
                                              int rx0, int rz0, int rx1, int rz1) {
@@ -339,15 +350,19 @@ public final class Level0Partitions {
      * then add vertical wallpaper trim on WALL_MIN_Y only. Leave floors, ceilings, and lamps alone.
      * Trim cannot block passages: its strips are outside [from, to].
      * hasFullBacking prevents steps: a backed wall column stays full-height,
-     * but the strip continues. setLocal clips writes to this chunk; backing depends on world state.
+     * but the strip continues. setLocal clips writes to this chunk.
      */
-    public static void applyPartitions(ChunkAccess chunk, int minX, int minZ, String style,
-                                        PartitionLayout pl,
-                                        java.util.function.Function<BlockPos, BlockState> view) {
+    public static void applyPartitions(ChunkAccess chunk, int minX, int minZ, String style, PartitionLayout pl) {
         if (pl == null) {
             return;
         }
-        BlockState wall = LevelPalettes.get(style).wall();
+        BlockState decor = LevelPalettes.swapForStyle(style, Blocks.YELLOW_WALLPAPER_DECORATIVE.get()
+                .defaultBlockState().setValue(RotatedPillarBlock.AXIS, Direction.Axis.Y));
+        applyPartitions(chunk, minX, minZ, pl, LevelPalettes.get(style).wall(), decor);
+    }
+
+    static void applyPartitions(ChunkAccess chunk, int minX, int minZ, PartitionLayout pl,
+                                BlockState wall, BlockState decor) {
         BlockState air = Air();
         // 1. Full walls span the room and meet the outer walls.
         for (int xp : pl.nsX) {
@@ -381,6 +396,7 @@ public final class Level0Partitions {
         // 3. Low walls: a continuous strip from the passage edge, with air above h=33/34.
         // Strips stay within their segments and never cross intersections.
         // Prevent steps by leaving columns full-height where they have solid backing.
+        Level0WallBacking.Columns backing = pl::fullBeforeLowering;
         for (int[] l : pl.lows) {
             boolean isNS = l[0] == 1;
             int fixed = l[1];
@@ -389,7 +405,7 @@ public final class Level0Partitions {
             for (int a = l[2]; a <= l[3]; a++) {
                 int wx = isNS ? fixed : a;
                 int wz = isNS ? a : fixed;
-                if (hasFullBacking(view, alongX, wx, wz)) {
+                if (hasFullBacking(backing, alongX, wx, wz)) {
                     continue; // Avoid a step: leave this column high and continue the strip.
                 }
                 for (int y = WALL_MIN_Y; y <= WALL_MAX_Y; y++) {
@@ -401,8 +417,6 @@ public final class Level0Partitions {
         // 4. Vertical trim (AXIS=Y) on WALL_MIN_Y only.
         // Strips stay outside passages and do not alter the tops of low walls.
         // WALL_MIN_Y..h remain wall blocks. Only partitions receive this trim.
-        BlockState decor = LevelPalettes.swapForStyle(style, Blocks.YELLOW_WALLPAPER_DECORATIVE.get()
-                .defaultBlockState().setValue(RotatedPillarBlock.AXIS, Direction.Axis.Y));
         for (int[] dc : pl.decors) {
             boolean isNS = dc[0] == 1;
             int fixed = dc[1];
@@ -434,33 +448,29 @@ public final class Level0Partitions {
                                         int face, int openA, int openB,
                                         int spanS, int spanE, boolean faceAlongX,
                                         RandomSource rLow, RandomSource rDec,
-                                        java.util.function.Function<BlockPos, BlockState> view) {
+                                        Level0WallBacking.Columns backing) {
         // Flank 1 runs west/north from the opening; flank 2 runs east/south.
         dressFaceFlank(chunk, minX, minZ, wall, decor, face, openA - 1, -1, openA - spanS,
-                faceAlongX, rLow, rDec, view);
+                 faceAlongX, rLow, rDec, backing);
         dressFaceFlank(chunk, minX, minZ, wall, decor, face, openB + 1, 1, spanE - openB,
-                faceAlongX, rLow, rDec, view);
+                 faceAlongX, rLow, rDec, backing);
     }
 
-    /** One flank extending out from the opening: random length 1..maxLen, ending at the wall edge.
-     *  A separate check prevents steps (see hasFullBacking in lowerWallColumn). */
+    /** One flank extending out from the opening, stopping at the first full backing column. */
     private static void dressFaceFlank(ChunkAccess chunk, int minX, int minZ,
                                        BlockState wall, BlockState decor,
                                        int face, int startQ, int step, int maxLen,
                                        boolean faceAlongX,
                                        RandomSource rLow, RandomSource rDec,
-                                       java.util.function.Function<BlockPos, BlockState> view) {
+                                       Level0WallBacking.Columns backing) {
         if (maxLen < 1) {
             return; // The opening is at the corner: no flank, no rolls.
         }
-        // Low sections: skip a one-block flank without rolling.
-        if (maxLen > 1 && rLow.nextFloat() < cfg().neckLowP) {
-            int len = 1 + rLow.nextInt(maxLen);
-            int h = rLow.nextFloat() < 0.5f ? WALL_MIN_Y + 1 : WALL_MIN_Y + 2;
-            for (int i = 0; i < len; i++) {
-                int q = startQ + step * i;
-                lowerWallColumn(chunk, minX, minZ, wall,
-                        faceAlongX ? q : face, faceAlongX ? face : q, h, faceAlongX, view);
+        LowFlank low = rollLowFlank(face, startQ, step, maxLen, faceAlongX, rLow);
+        if (low != null) {
+            int end = low.clearLength(backing);
+            for (int i = 0; i < end; i++) {
+                lowerWallColumn(chunk, minX, minZ, wall, low.x(i), low.z(i), low.height);
             }
         }
         // Trim: WALL_MIN_Y only; a single block is allowed as an accent.
@@ -474,56 +484,46 @@ public final class Level0Partitions {
         }
     }
 
+    public record LowFlank(int face, int start, int step, boolean alongX, int length, int height) {
+        public int x(int i) {
+            return alongX ? start + step * i : face;
+        }
+
+        public int z(int i) {
+            return alongX ? face : start + step * i;
+        }
+
+        public int clearLength(Level0WallBacking.Columns backing) {
+            for (int i = 0; i < length; i++) {
+                if (hasFullBacking(backing, alongX, x(i), z(i))) return i;
+            }
+            return length;
+        }
+    }
+
+    public static LowFlank rollLowFlank(int face, int start, int step, int maxLen, boolean alongX,
+                                        RandomSource random) {
+        if (maxLen <= 1 || !(random.nextFloat() < cfg().neckLowP)) return null;
+        int len = 1 + random.nextInt(maxLen);
+        int height = random.nextFloat() < 0.5f ? WALL_MIN_Y + 1 : WALL_MIN_Y + 2;
+        return new LowFlank(face, start, step, alongX, len, height);
+    }
+
     /**
      * Prevent steps: a low column needs clear backing on both faces across the wall
      * axis. Lowering a backed column would expose the solid wall behind it, so leave
-     * that column full-height and continue the strip. Any column without air at
+     * that column full-height. Any column without air at
      * y=WALL_MIN..WALL_MAX counts as backing, regardless of block style.
-     * Read world coordinates via the level's getBlockState because neighbors can
-     * be in another chunk. Unreadable blocks count as solid as a fail-safe.
-     * Consumes no RNG, but depends on block state and placement order; debug shows
-     * the plan, not a guaranteed result.
+     * Both faces are evaluated in the geometry before lowering.
      */
-    private static boolean hasFullBacking(java.util.function.Function<BlockPos, BlockState> view,
-                                          boolean alongX, int wx, int wz) {
-        int bx0;
-        int bz0;
-        int bx1;
-        int bz1;
-        if (alongX) {
-            bx0 = wx;
-            bz0 = wz - 1;
-            bx1 = wx;
-            bz1 = wz + 1;
-        } else {
-            bx0 = wx - 1;
-            bz0 = wz;
-            bx1 = wx + 1;
-            bz1 = wz;
-        }
-        return isFullColumn(view, bx0, bz0) || isFullColumn(view, bx1, bz1);
+    static boolean hasFullBacking(Level0WallBacking.Columns backing, boolean alongX, int wx, int wz) {
+        return alongX ? backing.isFull(wx, wz - 1) || backing.isFull(wx, wz + 1)
+                : backing.isFull(wx - 1, wz) || backing.isFull(wx + 1, wz);
     }
 
-    /** Is the column solid (no air at y=WALL_MIN..WALL_MAX)? Unreadable means true. */
-    private static boolean isFullColumn(java.util.function.Function<BlockPos, BlockState> view,
-                                        int wx, int wz) {
-        try {
-            BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-            for (int y = WALL_MIN_Y; y <= WALL_MAX_Y; y++) {
-                if (view.apply(pos.set(wx, y, wz)).isAir()) {
-                    return false;
-                }
-            }
-            return true;
-        } catch (Exception e) {
-            return true;
-        }
-    }
-
-    /** Clear above h only if the wall column is intact and has no solid backing. */
+    /** Clear above h only if the local wall column is intact. */
     private static void lowerWallColumn(ChunkAccess chunk, int minX, int minZ,
-                                        BlockState wall, int wx, int wz, int h, boolean alongX,
-                                        java.util.function.Function<BlockPos, BlockState> view) {
+                                        BlockState wall, int wx, int wz, int h) {
         int lx = wx - minX;
         int lz = wz - minZ;
         if (lx < 0 || lx >= 16 || lz < 0 || lz >= 16) {
@@ -534,9 +534,6 @@ public final class Level0Partitions {
             if (!chunk.getBlockState(pos.set(lx, y, lz)).equals(wall)) {
                 return; // Leave air, prefabs, and trim untouched.
             }
-        }
-        if (hasFullBacking(view, alongX, wx, wz)) {
-            return; // Solid backing: keep the column full-height to avoid a step.
         }
         BlockState air = Air();
         for (int y = WALL_MIN_Y; y <= WALL_MAX_Y; y++) {

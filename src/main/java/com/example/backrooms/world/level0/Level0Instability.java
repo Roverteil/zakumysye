@@ -7,7 +7,10 @@ import com.example.backrooms.config.BackroomsConfig;
 import com.example.backrooms.config.LevelConfig;
 import com.example.backrooms.world.ModDimensions;
 import com.example.backrooms.world.gen.Level0ChunkGenerator;
+import com.example.backrooms.world.gen.Level0ChunkGenerator.DoorWallColumn;
+import com.example.backrooms.world.gen.Level0ChunkGenerator.DoorWallPlan;
 import com.example.backrooms.world.gen.Level0Layout;
+import com.example.backrooms.world.gen.LevelPalettes;
 import com.example.backrooms.world.gen.level0.Level0BlockOps;
 import com.example.backrooms.world.gen.level0.Level0CellMath;
 import com.example.backrooms.world.gen.level0.Level0Constants;
@@ -16,7 +19,10 @@ import com.example.backrooms.world.gen.level0.Level0PrefabSlices;
 import com.example.backrooms.world.gen.level0.Level0PrefabSlices.Owner;
 import com.example.backrooms.world.gen.level0.Level0PrefabSlices.Rect;
 import com.example.backrooms.world.gen.level0.Level0PrefabSliceStamp;
+import com.example.backrooms.world.level0.Level0DoorWallRepair.Edit;
+import com.example.backrooms.world.level0.Level0DoorWallRepair.Evidence;
 import net.minecraft.core.BlockPos;
+import net.minecraft.util.RandomSource;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.TickTask;
@@ -24,10 +30,12 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkStatus;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.event.level.ChunkEvent;
 import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
@@ -35,9 +43,11 @@ import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.server.ServerLifecycleHooks;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -45,9 +55,8 @@ import java.util.function.Function;
  * {@link Level0RegenScheduler} handles scheduled phase bumps. On chunk load,
  * recarve stale slices while protecting anchors and nearby players.
  * {@code regen.loadBump} enables legacy load-time bumps (default: false).
- * A reset covers the old and new footprints, but does not track dependencies
- * between neighboring connector or column halves. A partial recarve does not
- * bring those halves up to date.
+ * Targeted doorway repairs reconcile flanks outside the reset.
+ * Other connector and column dependencies are not tracked.
  *
  * Threading (prevents dark patches): {@code ChunkEvent.Load} can fire on
  * a worldgen worker, but live chunk edits ({@code setBlockState}, {@code setUnsaved},
@@ -193,6 +202,11 @@ public class Level0Instability {
     }
 
     private static boolean catchupSlice(ServerLevel level, Level0SaveData data, LevelChunk chunk, String style) {
+        return catchupGeometry(level, data, chunk, style)
+                && catchupDoorWalls(level, data, chunk, style, phaseSnapshot(data));
+    }
+
+    private static boolean catchupGeometry(ServerLevel level, Level0SaveData data, LevelChunk chunk, String style) {
         ChunkPos cp = chunk.getPos();
         Owner owner = Level0SliceRegen.owner(cp);
         if (Level0Layout.isSpawnCell(owner.x(), owner.z())) return true;
@@ -226,6 +240,129 @@ public class Level0Instability {
                 previous, desired, staleOwner ? rect : null);
         if (staleOwner) Level0RegenBookkeeping.completed(data, cp.x, cp.z, owner.x(), owner.z(), oldPhase, phase);
         return true;
+    }
+
+    private static boolean catchupDoorWalls(ServerLevel level, Level0SaveData data, LevelChunk chunk,
+                                            String style, Function<String, Integer> phases) {
+        LevelConfig config = BackroomsConfig.current();
+        if (!repairsDoorWalls(config)) return true;
+        ChunkPos cp = chunk.getPos();
+        Owner owner = Level0SliceRegen.owner(cp);
+        if (Level0Layout.isSpawnCell(owner.x(), owner.z())) return true;
+        Rect rect = Rect.chunk(cp);
+        long seed = level.getSeed();
+        long cl = cp.toLong();
+        if (!data.hasBackedDoorWalls(cl) && Level0PrefabSlices.possibleOwners(rect.expanded(3 * Level0Constants.CELL
+                 + 2 * Level0PrefabSlices.reach())).stream().noneMatch(other -> phases.apply(other.id()) > 0)) {
+            return true;
+        }
+        var plan = Level0ChunkGenerator.prefabPlan(level.getStructureManager(), seed, phases);
+        var desired = Level0ChunkGenerator.doorWallPlan(level.getStructureManager(), seed, phases, plan, rect);
+        var paletteWall = LevelPalettes.get(style).wall();
+        var trim = Level0ChunkGenerator.doorTrim(style);
+        var repairs = matchingDoorWalls(data, chunk, paletteWall, trim, desired, desired.backed(), desired.low());
+        if (repairs.isEmpty()) return true;
+
+        if (data.getCarvedPhase(cl, owner.id()) < phases.apply(owner.id())) return false;
+        var bounds = Level0SliceRegen.bounds(rect);
+        if (isWriteSetFrozen(data, bounds)) return false;
+        for (Player player : level.players()) {
+            if (Level0RegenPlayerPolicy.blocksCatchup(player.getX(), player.getZ(), config.regenPlayerNear, bounds)) {
+                return false;
+            }
+        }
+        return applyDoorWalls(level, data, chunk, paletteWall, trim, repairs, false);
+    }
+
+    private static boolean repairsDoorWalls(LevelConfig config) {
+        return config.regenReset && config.partitionsEnabled && config.neckLowP > 0;
+    }
+
+    private static List<Edit> matchingDoorWalls(Level0SaveData data, LevelChunk chunk, BlockState wall, BlockState trim,
+            DoorWallPlan desired, List<DoorWallColumn> restore, List<DoorWallColumn> lower) {
+        long cl = chunk.getPos().toLong();
+        var savedSlices = data.getPrefabSlices(cl).values();
+        List<Edit> result = new ArrayList<>();
+        for (var column : restore) {
+            var sides = desired.supports().get(column);
+            if (sides != null && Level0DoorWallRepair.matchesLowWall(chunk, column, wall, trim)
+                    && savedSlices.stream().noneMatch(slice -> slice.writes().contains(column.x(), column.z()))) {
+                result.add(new Edit(column, true, sides));
+            }
+        }
+        for (var column : lower) {
+            var sides = desired.clearance().get(column);
+            if (sides != null && data.hasBackedDoorWall(cl, column)
+                    && Level0DoorWallRepair.matchesFullWall(chunk, column, wall, trim)
+                    && savedSlices.stream().noneMatch(slice -> slice.writes().contains(column.x(), column.z()))) {
+                result.add(new Edit(column, false, sides));
+            }
+        }
+        return result;
+    }
+
+    private static Boolean fullInLoadedChunk(ServerLevel level, BlockPos side) {
+        int cx = Math.floorDiv(side.getX(), 16), cz = Math.floorDiv(side.getZ(), 16);
+        if (!(level.getChunk(cx, cz, ChunkStatus.FULL, false) instanceof LevelChunk chunk)) return null;
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int y = Level0Constants.WALL_MIN_Y; y <= Level0Constants.WALL_MAX_Y; y++) {
+            if (chunk.getBlockState(pos.set(side.getX(), y, side.getZ())).isAir()) return false;
+        }
+        return true;
+    }
+
+    private static boolean applyDoorWalls(ServerLevel level, Level0SaveData data, LevelChunk chunk,
+                                          BlockState wall, BlockState trim, List<Edit> repairs, boolean inBump) {
+        var cache = level.getChunkSource();
+        var light = cache.getLightEngine();
+        long cl = chunk.getPos().toLong();
+        boolean complete = true;
+        for (Edit edit : repairs) {
+            var column = edit.column();
+            boolean stillApplicable = edit.full() ? Level0DoorWallRepair.matchesLowWall(chunk, column, wall, trim)
+                    : data.hasBackedDoorWall(cl, column)
+                        && Level0DoorWallRepair.matchesFullWall(chunk, column, wall, trim);
+            if (!stillApplicable) continue;
+            Evidence evidence = Level0DoorWallRepair.evidence(edit, side -> fullInLoadedChunk(level, side));
+            if (evidence != Evidence.READY) {
+                if (evidence == Evidence.MISSING || inBump) complete = false;
+                continue;
+            }
+            Consumer<BlockPos> changed = pos -> {
+                cache.blockChanged(pos);
+                light.checkBlock(pos);
+            };
+            if (edit.full()) Level0DoorWallRepair.restore(chunk, column, wall, changed);
+            else Level0DoorWallRepair.lower(chunk, column, changed);
+            data.replaceBackedDoorWalls(cl, old -> old.x() == column.x() && old.z() == column.z(),
+                    edit.full() ? List.of(column) : List.of());
+            chunk.setUnsaved(true);
+        }
+        return complete;
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void onBreakDoorWall(BlockEvent.BreakEvent event) {
+        forgetDoorWallEdit(event.getLevel(), event.getPos());
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void onPlaceDoorWall(BlockEvent.EntityPlaceEvent event) {
+        if (event instanceof BlockEvent.EntityMultiPlaceEvent multi) {
+            for (var snapshot : multi.getReplacedBlockSnapshots()) {
+                forgetDoorWallEdit(event.getLevel(), snapshot.getPos());
+            }
+        } else {
+            forgetDoorWallEdit(event.getLevel(), event.getPos());
+        }
+    }
+
+    private static void forgetDoorWallEdit(LevelAccessor accessor, BlockPos pos) {
+        if (pos.getY() >= Level0Constants.WALL_MIN_Y && pos.getY() <= Level0Constants.WALL_MAX_Y
+                && accessor instanceof ServerLevel level && level.getServer().isSameThread()
+                && ModDimensions.styleFor(level.dimension()) != null) {
+            Level0SaveData.get(level).forgetBackedDoorWall(pos);
+        }
     }
 
     @SubscribeEvent
@@ -269,7 +406,6 @@ public class Level0Instability {
         long seed = level.getSeed();
 
         // Predicates and generation must use the same dimension config and manifest.
-        // Bindings stack: nested resetAndRecarve pops only its own binding.
         com.example.backrooms.config.BackroomsConfig.bind(
                 com.example.backrooms.config.BackroomsConfig.levelForDimension(level.dimension()));
         com.example.backrooms.config.BackroomsConfig.bindManifest(
@@ -291,7 +427,8 @@ public class Level0Instability {
         int cellMinZ = Math.floorDiv(cp.getMinBlockZ(), Level0Constants.CELL);
         int cellMaxZ = Math.floorDiv(cp.getMinBlockZ() + 15, Level0Constants.CELL);
 
-        boolean caughtUp = catchupSlice(level, data, chunk, ModDimensions.styleFor(level.dimension()));
+        String style = ModDimensions.styleFor(level.dimension());
+        boolean caughtUp = catchupSlice(level, data, chunk, style);
         if (!caughtUp) deferCatchup(level, chunkLong);
         for (int ccx = cellMinX; ccx <= cellMaxX; ccx++) {
             for (int ccz = cellMinZ; ccz <= cellMaxZ; ccz++) {
@@ -308,10 +445,7 @@ public class Level0Instability {
                         && !deferStaleOwners(level, data, ccx, ccz, phase)
                         && isFootprintFree(level, ccx, ccz, data, seed, phase)) {
                     // Slices are current, the delay elapsed, and no player is too close.
-                    int oldPhase = phase;
-                    data.bumpRoom(roomId, now, delayRandom);
-                    resetAndRecarve(level, data, level.getSeed(),
-                            ModDimensions.styleFor(level.dimension()), ccx, ccz, oldPhase);
+                    tryBump(level, data, seed, style, ccx, ccz, phase, now, delayRandom);
                 }
             }
         }
@@ -325,7 +459,7 @@ public class Level0Instability {
         return id -> cache.computeIfAbsent(id, data::getPhaseOrZero);
     }
 
-    private record Transition(Level0PrefabSlices before, Level0PrefabSlices after,
+    private record Transition(Level0PrefabSlices before, Level0PrefabSlices after, Function<String, Integer> oldPhases,
                               Function<String, Integer> phases, Rect ordinary, Rect impact) {
         boolean changed(Rect chunk) {
             return !before.stamps(chunk).equals(after.stamps(chunk));
@@ -337,11 +471,11 @@ public class Level0Instability {
         var snapshot = phaseSnapshot(data);
         String id = target.id();
         Function<String, Integer> phases = key -> id.equals(key) ? newPhase : snapshot.apply(key);
-        var before = Level0ChunkGenerator.prefabPlan(level.getStructureManager(), seed,
-                key -> id.equals(key) ? oldPhase : snapshot.apply(key));
+        Function<String, Integer> oldPhases = key -> id.equals(key) ? oldPhase : snapshot.apply(key);
+        var before = Level0ChunkGenerator.prefabPlan(level.getStructureManager(), seed, oldPhases);
         var after = Level0ChunkGenerator.prefabPlan(level.getStructureManager(), seed, phases);
         int margin = BackroomsConfig.current().regenResetMargin;
-        return new Transition(before, after, phases, Rect.cell(target).expanded(margin),
+        return new Transition(before, after, oldPhases, phases, Rect.cell(target).expanded(margin),
                 Level0SliceRegen.impact(target, margin, before, after));
     }
 
@@ -360,12 +494,77 @@ public class Level0Instability {
         return previous;
     }
 
-    /** Apply a bump only to loaded slices. Unloaded slices reconcile on load. */
-    static void resetAndRecarve(ServerLevel level, Level0SaveData data,
-                                long seed, String style, int ccx, int ccz, int oldPhase) {
+    private record WallUpdate(LevelChunk chunk, List<Edit> edits) {
+    }
+
+    static boolean tryBump(ServerLevel level, Level0SaveData data, long seed, String style,
+                           int ccx, int ccz, int oldPhase, long now, RandomSource delayRandom) {
         Owner target = new Owner(ccx, ccz);
-        int newPhase = data.getPhaseOrZero(target.id());
+        int newPhase = oldPhase + 1;
         var change = transition(level, data, seed, target, oldPhase, newPhase);
+        List<WallUpdate> walls = List.of();
+        if (repairsDoorWalls(BackroomsConfig.current())) {
+            walls = planBumpWalls(level, data, seed, style, target, change);
+            if (walls == null) return false;
+        }
+        data.bumpRoom(target.id(), now, delayRandom);
+        recarveBump(level, data, seed, style, target, oldPhase, newPhase, change);
+        if (!walls.isEmpty()) {
+            BlockState wall = LevelPalettes.get(style).wall(), trim = Level0ChunkGenerator.doorTrim(style);
+            for (WallUpdate update : walls) {
+                if (!applyDoorWalls(level, data, update.chunk(), wall, trim, update.edits(), true)) {
+                    deferCatchup(level, update.chunk().getPos().toLong());
+                }
+            }
+        }
+        return true;
+    }
+
+    private static List<WallUpdate> planBumpWalls(ServerLevel level, Level0SaveData data, long seed, String style,
+                                                 Owner target, Transition change) {
+        int reach = 2 * Level0Constants.CELL + 1;
+        Rect impact = change.impact().union(Rect.cell(target)).expanded(reach);
+        var templates = level.getStructureManager();
+        BlockState wall = LevelPalettes.get(style).wall(), trim = Level0ChunkGenerator.doorTrim(style);
+        List<WallUpdate> result = new ArrayList<>();
+        for (int x = Math.floorDiv(impact.x0(), 16); x <= Math.floorDiv(impact.x1() - 1, 16); x++) {
+            for (int z = Math.floorDiv(impact.z0(), 16); z <= Math.floorDiv(impact.z1() - 1, 16); z++) {
+                if (!(level.getChunk(x, z, ChunkStatus.FULL, false) instanceof LevelChunk chunk)) continue;
+                ChunkPos cp = chunk.getPos();
+                Owner owner = Level0SliceRegen.owner(cp);
+                if (Level0Layout.isSpawnCell(owner.x(), owner.z())) continue;
+                Rect rect = Rect.chunk(cp);
+                var after = Level0ChunkGenerator.doorWallPlan(templates, seed, change.phases(), change.after(), rect);
+                if (after.backed().isEmpty() && after.low().isEmpty()) continue;
+                var before = Level0ChunkGenerator.doorWallPlan(templates, seed, change.oldPhases(), change.before(), rect);
+                var repairs = matchingDoorWalls(data, chunk, wall, trim, after,
+                        Level0DoorWallRepair.changedBacking(before, after), Level0DoorWallRepair.newlyClear(before, after));
+                if (repairs.isEmpty()) continue;
+                if (data.getCarvedPhase(cp.toLong(), owner.id()) != change.oldPhases().apply(owner.id())
+                        || (data.tracksPrefabSlices(cp.toLong())
+                        && !data.getPrefabSlices(cp.toLong()).equals(change.before().stamps(rect)))) {
+                    deferCatchup(level, cp.toLong());
+                    return null;
+                }
+                for (var edit : repairs) {
+                    var column = edit.column();
+                    var write = new Rect(column.x(), column.z(), column.x() + 1, column.z() + 1);
+                    if (isWriteSetFrozen(data, Level0SliceRegen.bounds(write))) return null;
+                    for (Player player : level.players()) {
+                        if (!player.isSpectator()
+                                && Level0DoorWallRepair.intersectsTop(column, player.getBoundingBox())) {
+                            return null;
+                        }
+                    }
+                }
+                result.add(new WallUpdate(chunk, repairs));
+            }
+        }
+        return result;
+    }
+
+    private static void recarveBump(ServerLevel level, Level0SaveData data, long seed, String style,
+                                    Owner target, int oldPhase, int newPhase, Transition change) {
         Rect bounds = change.impact();
         for (int x = Math.floorDiv(bounds.x0(), 16); x <= Math.floorDiv(bounds.x1() - 1, 16); x++) {
             for (int z = Math.floorDiv(bounds.z0(), 16); z <= Math.floorDiv(bounds.z1() - 1, 16); z++) {
@@ -395,7 +594,7 @@ public class Level0Instability {
                 }
                 recarveSlice(level, data, chunk, seed, style, change.phases(), change.after(),
                         previous, desired, ordinary);
-                Level0RegenBookkeeping.completed(data, x, z, ccx, ccz, oldPhase, newPhase);
+                Level0RegenBookkeeping.completed(data, x, z, target.x(), target.z(), oldPhase, newPhase);
             }
         }
     }
@@ -416,6 +615,7 @@ public class Level0Instability {
                 .max().orElse(Level0Constants.CAP_Y);
         Level0BlockOps.beginTracking();
         Level0BlockOps.DirtyBox dirty;
+        List<DoorWallColumn> backed;
         try {
             for (var region : regions) {
                 Rect r = region.rect();
@@ -430,14 +630,18 @@ public class Level0Instability {
                 Level0BlockOps.fillBasePlayable(chunk, cp.getMinBlockX(), cp.getMinBlockZ(), style,
                         r.x0(), r.x1() - 1, r.z0(), r.z1() - 1);
             }
-            Level0BlockOps.limitWrites((x, z) -> {
+            backed = Level0BlockOps.withWriteLimit((x, z) -> {
                 for (var region : regions) if (region.contains(x, z)) return true;
                 return false;
             }, () -> Level0ChunkGenerator.carveForRegen(chunk, level.getStructureManager(), seed, style, phases,
-                    level::getBlockState, plan));
+                     plan));
         } finally {
             dirty = Level0BlockOps.finishTracking();
         }
+        data.replaceBackedDoorWalls(cp.toLong(),
+                column -> regions.stream().anyMatch(region -> region.contains(column.x(), column.z())),
+                backed.stream().filter(column -> regions.stream().anyMatch(region ->
+                        (config.regenReset || region.resetRequired()) && region.contains(column.x(), column.z()))).toList());
         data.setPrefabSlices(cp.toLong(), desired);
         if (!dirty.dirty) return;
         yBot = Math.min(yBot, dirty.minY);

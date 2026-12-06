@@ -311,6 +311,40 @@ public final class Level0PrefabPlace {
         return airPlace ? cachedPrefabBlocks(template, rotation, originY) : List.of();
     }
 
+    /** Project only prefab operations that can touch the wall band. */
+    public static void planPrefabBacking(Level0WallBacking backing, StructureTemplateManager templates,
+                                          Level0PrefabSlices.Slice slice, int originY,
+                                          int height, int extra, int depth, int lift) {
+        var footprint = slice.footprint();
+        backing.fill(slice.writes(), WALL_MIN_Y, WALL_MAX_Y, true);
+        if (!cfg().prefabClearFirst) return;
+        var prefab = slice.prefab();
+        StructureTemplate template = templates.getOrCreate(prefab.id());
+        if (matchesPrefabSize(template, prefab)) {
+            for (var info : blocksForPlacement(template, slice.rotation(), originY, cfg().prefabAirPlace)) {
+                BlockPos p = info.pos();
+                if (p.getY() < WALL_MIN_Y || p.getY() > WALL_MAX_Y) continue;
+                int x = footprint.x0() + p.getX(), z = footprint.z0() + p.getZ();
+                if (!backing.contains(x, z)) continue;
+                // Style substitutions preserve air/solid; shaft markers are removed.
+                backing.set(x, z, p.getY(), info.state().isAir()
+                        || info.state().is(com.example.backrooms.block.Blocks.SHAFT_MARKER.get()));
+            }
+        }
+        int top = FLOOR_Y + height - 1 + lift;
+        if (cfg().prefabTallShaft && (prefab.tall() || extra > 0)) {
+            backing.fill(footprint.expanded(1), top + 1, top + 1, false);
+            backing.fill(slice.writes(), top + 2, top + 2, false);
+        }
+        if (depth > 0) {
+            backing.fill(footprint.expanded(1), originY - 1, originY - 1, false);
+            backing.fill(slice.writes(), originY - 2, originY - 2, false);
+        }
+        if (cfg().prefabTallShaft && cfg().prefabAirPlace && extra > 0) {
+            backing.fill(footprint, originY + prefab.sizeY(), top, true);
+        }
+    }
+
     /**
      * Complete block list with footprint-local X/Z and world Y.
      */

@@ -20,10 +20,18 @@ public final class Level0BlockOps {
     private static final ThreadLocal<java.util.function.BiPredicate<Integer, Integer>> WRITE_LIMIT = new ThreadLocal<>();
 
     public static void limitWrites(java.util.function.BiPredicate<Integer, Integer> limit, Runnable action) {
+        withWriteLimit(limit, () -> {
+            action.run();
+            return null;
+        });
+    }
+
+    public static <T> T withWriteLimit(java.util.function.BiPredicate<Integer, Integer> limit,
+                                       java.util.function.Supplier<T> action) {
         var previous = WRITE_LIMIT.get();
         WRITE_LIMIT.set(limit);
         try {
-            action.run();
+            return action.get();
         } finally {
             if (previous == null) {
                 WRITE_LIMIT.remove();

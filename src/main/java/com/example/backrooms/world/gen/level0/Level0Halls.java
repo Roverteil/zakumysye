@@ -2,11 +2,7 @@ package com.example.backrooms.world.gen.level0;
 
 import com.example.backrooms.world.gen.Level0Layout;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.level.chunk.ChunkAccess;
 
-import static com.example.backrooms.world.gen.level0.Level0BlockOps.carveAir;
-import static com.example.backrooms.world.gen.level0.Level0BlockOps.carveBarX;
-import static com.example.backrooms.world.gen.level0.Level0BlockOps.carveBarZ;
 import static com.example.backrooms.world.gen.level0.Level0CellMath.mergeInfo;
 import static com.example.backrooms.world.gen.level0.Level0CellMath.roomRectOf;
 import static com.example.backrooms.world.gen.level0.Level0Constants.*;
@@ -191,53 +187,6 @@ public final class Level0Halls {
             }
         }
         return new int[]{r0, r1};
-    }
-
-    /**
-     * Widen the carved neck over hallRange to the transverse hallSpan.
-     * The mouth keeps the room floor; stretch uses the connector floor.
-     * Apply each extension only if the geometry guards allow it.
-     *
-     * @param along0 along1 longitudinal hall range (inclusive world coordinates)
-     * @param across0 across1 3-block neck bounds (inclusive world coordinates)
-     * @param alongAxis true for an X-axis corridor (east/west), false for Z (south/north)
-     */
-    public static void widenHall(ChunkAccess chunk, int minX, int minZ, long worldSeed, String style,
-                                  int ccx, int ccz, int dir, int p,
-                                  int along0, int along1, int across0, int across1, boolean alongAxis,
-                                  java.util.function.Function<String, Integer> phaseForRoom) {
-        int a0 = Math.min(along0, along1);
-        int a1 = Math.max(along0, along1);
-        int[] span = hallSpan(worldSeed, ccx, ccz, dir, p,
-                along0, along1, across0, across1, alongAxis, phaseForRoom);
-        if (span == null) {
-            return; // Neighboring walls clipped away the hall; leave the neck.
-        }
-        int tip = (dir == 0 || dir == 1) ? a1 : a0; // Far row of the hall.
-        int[] mouth = mouthRow(worldSeed, ccx, ccz, dir, tip, span[0], span[1],
-                alongAxis, phaseForRoom);
-        int[] stretch = stretchRows(worldSeed, ccx, ccz, dir, tip, span[0], span[1],
-                alongAxis, phaseForRoom);
-        if (alongAxis) {
-            carveBarX(chunk, minX, minZ, style, a0, a1, span[0], span[1]);
-            if (mouth != null) {
-                // Keep the room carpet so the mouth reads as part of the room
-                // doorway, not an extra corridor segment.
-                carveAir(chunk, minX, minZ, tip, tip, mouth[0], mouth[1] - 1);
-            }
-            if (stretch != null) {
-                carveBarX(chunk, minX, minZ, style, stretch[0], stretch[1], span[0], span[1]);
-            }
-        } else {
-            carveBarZ(chunk, minX, minZ, style, span[0], span[1], a0, a1);
-            if (mouth != null) {
-                // Keep the room floor as above.
-                carveAir(chunk, minX, minZ, mouth[0], mouth[1] - 1, tip, tip);
-            }
-            if (stretch != null) {
-                carveBarZ(chunk, minX, minZ, style, span[0], span[1], stretch[0], stretch[1]);
-            }
-        }
     }
 
     /**

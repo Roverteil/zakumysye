@@ -244,6 +244,13 @@ public final class Level0PrefabSlices {
         connector = null;
     }
 
+    static boolean permitsConnector(List<Slice> slices, Owner connector, int x, int z) {
+        for (Slice slice : slices) {
+            if (slice.footprint.contains(x, z)) return slice.owner.equals(connector);
+        }
+        return true;
+    }
+
     public static boolean permitsWrite(int x, int z) {
         Level0PrefabSlices plan = ACTIVE.get();
         if (plan == null || plan.maskedChunk == null || !plan.maskedChunk.contains(x, z)) {

@@ -118,9 +118,10 @@ public class Level0RegenScheduler {
             }
             long now = level.getGameTime();
             RandomSource delayRandom = RandomSource.create();
-            data.bumpRoom(roomId, now, delayRandom);
+            if (!Level0Instability.tryBump(level, data, seed, style, ccx, ccz, phase, now, delayRandom)) {
+                return Component.translatable("commands.backrooms.debug.bump.door_blocked", ccx, ccz);
+            }
             int newPhase = data.getPhaseOrZero(roomId);
-            Level0Instability.resetAndRecarve(level, data, seed, style, ccx, ccz, phase);
             Level0Log.debug("regen force-bump: dim={} room={} {}->{}",
                     level.dimension().location(), roomId, phase, newPhase);
             recordBump(level.dimension(), ccx, ccz, phase, newPhase, now);
@@ -237,9 +238,10 @@ public class Level0RegenScheduler {
                     continue; // at least one observer has a clear line of sight
                 }
                 int oldPhase = phase;
-                data.bumpRoom(roomId, now, delayRandom);
+                if (!Level0Instability.tryBump(level, data, seed, style, ccx, ccz, oldPhase, now, delayRandom)) {
+                    continue;
+                }
                 int newPhase = data.getPhaseOrZero(roomId);
-                Level0Instability.resetAndRecarve(level, data, seed, style, ccx, ccz, oldPhase);
                 bumped++;
                 // Enable debugLogging for per-bump diagnostics.
                 Level0Log.debug("regen bump: dim={} room={} {}->{}",
