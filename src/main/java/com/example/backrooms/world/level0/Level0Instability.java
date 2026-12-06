@@ -203,6 +203,7 @@ public class Level0Instability {
 
     private static boolean catchupSlice(ServerLevel level, Level0SaveData data, LevelChunk chunk, String style) {
         return catchupGeometry(level, data, chunk, style)
+                && applyDependencyChanges(level, data, chunk, false)
                 && catchupDoorWalls(level, data, chunk, style, phaseSnapshot(data));
     }
 
@@ -507,8 +508,25 @@ public class Level0Instability {
             walls = planBumpWalls(level, data, seed, style, target, change);
             if (walls == null) return false;
         }
-        data.bumpRoom(target.id(), now, delayRandom);
+        var dependents = Level0DependencyRegen.plan(level, seed, style, change.impact(),
+                change.oldPhases(), change.phases(), change.before(), change.after());
+        for (var entry : dependents.entrySet()) {
+            long cl = entry.getKey();
+            if (level.getChunk(ChunkPos.getX(cl), ChunkPos.getZ(cl), ChunkStatus.FULL, false)
+                    instanceof LevelChunk chunk
+                    && dependencyBlocked(level, data, chunk, entry.getValue(), true)) return false;
+        }
+        synchronized (data) {
+            data.bumpRoom(target.id(), now, delayRandom);
+            dependents.forEach(data::mergeDependencyChanges);
+        }
         recarveBump(level, data, seed, style, target, oldPhase, newPhase, change);
+        for (long cl : dependents.keySet()) {
+            if (level.getChunk(ChunkPos.getX(cl), ChunkPos.getZ(cl), ChunkStatus.FULL, false)
+                    instanceof LevelChunk chunk && !applyDependencyChanges(level, data, chunk, true)) {
+                deferCatchup(level, cl);
+            }
+        }
         if (!walls.isEmpty()) {
             BlockState wall = LevelPalettes.get(style).wall(), trim = Level0ChunkGenerator.doorTrim(style);
             for (WallUpdate update : walls) {
@@ -517,6 +535,64 @@ public class Level0Instability {
                 }
             }
         }
+        return true;
+    }
+
+    private static boolean dependencyBlocked(ServerLevel level, Level0SaveData data, LevelChunk chunk,
+            Map<Integer, Level0DependencyPatch.Change> changes, boolean inBump) {
+        ChunkPos cp = chunk.getPos();
+        var bounds = Level0SliceRegen.bounds(Rect.chunk(cp));
+        if (!inBump) {
+            if (isWriteSetFrozen(data, bounds)) return true;
+            for (Player player : level.players()) {
+                if (Level0RegenPlayerPolicy.blocksCatchup(player.getX(), player.getZ(),
+                        BackroomsConfig.current().regenPlayerNear, bounds)) return true;
+            }
+            return false;
+        }
+        for (var entry : changes.entrySet()) {
+            BlockPos pos = Level0DependencyPatch.position(cp, entry.getKey());
+            if (!chunk.getBlockState(pos).equals(entry.getValue().before())) continue;
+            if (isWriteSetFrozen(data, bounds)) return true;
+            for (Player player : level.players()) {
+                if (!player.isSpectator()
+                        && player.getBoundingBox().intersects(pos.getX(), pos.getY(), pos.getZ(),
+                                pos.getX() + 1, pos.getY() + 1, pos.getZ() + 1)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean applyDependencyChanges(ServerLevel level, Level0SaveData data, LevelChunk chunk,
+                                                  boolean inBump) {
+        ChunkPos cp = chunk.getPos();
+        long cl = cp.toLong();
+        var changes = data.getDependencyChanges(cl);
+        if (changes.isEmpty()) return true;
+        var owner = Level0SliceRegen.owner(cp);
+        if (data.getCarvedPhase(cl, owner.id()) < data.getPhaseOrZero(owner.id())
+                || dependencyBlocked(level, data, chunk, changes, inBump)) return false;
+        var savedSlices = data.getPrefabSlices(cl).values();
+        var cache = level.getChunkSource();
+        var light = cache.getLightEngine();
+        var completed = new ArrayList<Integer>();
+        for (var entry : changes.entrySet()) {
+            int key = entry.getKey();
+            var change = entry.getValue();
+            BlockPos pos = Level0DependencyPatch.position(cp, key);
+            if (chunk.getBlockState(pos).equals(change.before())
+                    && savedSlices.stream().noneMatch(slice -> slice.writes().contains(pos.getX(), pos.getZ()))
+                    && (chunk.getBlockEntity(pos) == null || chunk.getBlockEntity(pos) instanceof LampBlockEntity)) {
+                com.example.backrooms.world.gen.level0.Level0Lamps.writeLampState(chunk,
+                        cp.getMinBlockX(), cp.getMinBlockZ(), level.getSeed(),
+                        pos.getX(), pos.getY(), pos.getZ(), change.after());
+                cache.blockChanged(pos);
+                light.checkBlock(pos);
+                chunk.setUnsaved(true);
+            }
+            completed.add(key);
+        }
+        data.completeDependencyChanges(cl, completed);
         return true;
     }
 

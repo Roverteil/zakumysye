@@ -8,12 +8,14 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.saveddata.SavedData;
 
 import com.example.backrooms.world.gen.level0.Level0Constants;
 import com.example.backrooms.world.gen.level0.Level0PrefabSlices.Owner;
 import com.example.backrooms.world.gen.level0.Level0PrefabSlices.Rect;
 import com.example.backrooms.world.gen.level0.Level0PrefabSliceStamp;
+import com.example.backrooms.world.level0.Level0DependencyPatch.Change;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 
@@ -22,6 +24,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
@@ -56,6 +59,7 @@ public class Level0SaveData extends SavedData {
     private final Map<Long, Map<Owner, Level0PrefabSliceStamp>> prefabSlices = new HashMap<>();
     private final LongSet sliceTracking = new LongOpenHashSet();
     private final Map<Long, Set<DoorWallColumn>> backedDoorWalls = new HashMap<>();
+    private final Map<Long, Map<Integer, Change>> dependencyChanges = new HashMap<>();
 
     /** Omit phase 0 entries from Rooms and Carved. */
     public static final boolean SAVE_HYGIENE_ENABLED = true;
@@ -204,6 +208,19 @@ public class Level0SaveData extends SavedData {
                                 Level0Constants.WALL_MIN_Y + 1 + (packed >>> 8)));
             }
         }
+        ListTag dependencyList = tag.getList("DependencyChanges", Tag.TAG_COMPOUND);
+        LongSet seenChunks = new LongOpenHashSet();
+        for (int i = 0; i < dependencyList.size(); i++) {
+            CompoundTag t = dependencyList.getCompound(i);
+            if (!t.contains("Chunk", Tag.TAG_LONG)) continue;
+            long chunk = t.getLong("Chunk");
+            if (!seenChunks.add(chunk)) {
+                data.dependencyChanges.remove(chunk);
+                continue;
+            }
+            var changes = Level0DependencyPatch.read(t);
+            if (!changes.isEmpty()) data.dependencyChanges.put(chunk, changes);
+        }
         data.rebuildFrozenCacheLocked();
         if (droppedRooms > 0 || droppedCarved > 0) {
             Level0Log.debug("save hygiene: dropped {} phase-0 rooms, {} phase-0 carved entries on load",
@@ -286,7 +303,70 @@ public class Level0SaveData extends SavedData {
             doorList.add(t);
         }
         if (!doorList.isEmpty()) tag.put("BackedDoorWalls", doorList);
+        if (dependencyChanges.isEmpty()) {
+            tag.remove("DependencyChanges");
+        } else {
+            ListTag dependencyList = new ListTag();
+            dependencyChanges.forEach((chunk, changes) ->
+                    dependencyList.add(Level0DependencyPatch.write(chunk, changes)));
+            tag.put("DependencyChanges", dependencyList);
+        }
         return tag;
+    }
+
+    public synchronized void mergeDependencyChanges(long chunk, Map<Integer, Change> delta) {
+        if (delta.isEmpty()) return;
+        var pending = dependencyChanges.get(chunk);
+        if (pending == null) pending = new HashMap<>();
+        boolean changed = false;
+        for (var entry : delta.entrySet()) {
+            Integer key = entry.getKey();
+            Change next = entry.getValue();
+            if (key == null || !Level0DependencyPatch.isValidKey(key) || next == null) continue;
+            Change previous = pending.get(key);
+            Change merged = Level0DependencyPatch.compose(previous, next);
+            if (Objects.equals(previous, merged)) continue;
+            if (merged == null) pending.remove(key);
+            else pending.put(key, merged);
+            changed = true;
+        }
+        if (!changed) return;
+        if (pending.isEmpty()) dependencyChanges.remove(chunk);
+        else dependencyChanges.put(chunk, pending);
+        setDirty();
+    }
+
+    public synchronized Map<Integer, Change> getDependencyChanges(long chunk) {
+        var pending = dependencyChanges.get(chunk);
+        return pending == null ? Map.of() : Map.copyOf(pending);
+    }
+
+    public synchronized void completeDependencyChanges(long chunk, Collection<Integer> done) {
+        var pending = dependencyChanges.get(chunk);
+        if (pending == null || !pending.keySet().removeAll(done)) return;
+        if (pending.isEmpty()) dependencyChanges.remove(chunk);
+        setDirty();
+    }
+
+    /** Rebase only against a normally generated chunk after its carve pipeline has finished. */
+    public synchronized void rebaseGeneratedDependencies(ChunkAccess generated) {
+        ChunkPos pos = generated.getPos();
+        long chunk = pos.toLong();
+        var pending = dependencyChanges.get(chunk);
+        if (pending == null) return;
+        boolean changed = false;
+        for (var it = pending.entrySet().iterator(); it.hasNext();) {
+            var entry = it.next();
+            Change previous = entry.getValue();
+            var actual = generated.getBlockState(Level0DependencyPatch.position(pos, entry.getKey()));
+            if (actual.equals(previous.after())) it.remove();
+            else if (!actual.equals(previous.before())) entry.setValue(new Change(actual, previous.after()));
+            else continue;
+            changed = true;
+        }
+        if (!changed) return;
+        if (pending.isEmpty()) dependencyChanges.remove(chunk);
+        setDirty();
     }
 
     public synchronized boolean tracksPrefabSlices(long chunk) {

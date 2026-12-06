@@ -53,6 +53,11 @@ public final class Level0WallBacking {
         return bounds.contains(x, z);
     }
 
+    public boolean sameOccupancy(Level0WallBacking other) {
+        return other != null && bounds.equals(other.bounds)
+                && java.util.Arrays.equals(air, other.air) && columnFeet.equals(other.columnFeet);
+    }
+
     public void set(int x, int z, int y, boolean isAir) {
         if (y < WALL_MIN_Y || y > WALL_MAX_Y || !bounds.contains(x, z)) return;
         int i = index(x, z);

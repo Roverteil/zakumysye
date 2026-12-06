@@ -299,7 +299,7 @@ public final class Level0Lamps {
      * BE through setBlockEntityTicking, which registers the ticker on live chunks.
      * Contents match deterministic makeLampBE, so the write is idempotent.
      */
-    static void writeLampState(ChunkAccess chunk, int minX, int minZ, long worldSeed,
+    public static void writeLampState(ChunkAccess chunk, int minX, int minZ, long worldSeed,
                                 int wx, int y, int wz, BlockState want) {
         if (!Level0BlockOps.permitsWrite(wx, wz)) {
             return;
@@ -377,6 +377,70 @@ public final class Level0Lamps {
      */
     public static void placeLamps(ChunkAccess chunk, int minX, int minZ, long worldSeed,
                                    java.util.function.Function<String, Integer> phaseForRoom) {
+        placeLamps(chunk, minX, minZ, worldSeed, phaseForRoom,
+                new ModePlans(worldSeed, phaseForRoom).atChunk(minX, minZ));
+    }
+
+    public record ModeBoxes(java.util.List<int[]> halls, java.util.List<int[]> shells) {
+        public boolean sameAs(ModeBoxes other) {
+            return sameBoxes(halls, other.halls) && sameBoxes(shells, other.shells);
+        }
+
+        private static boolean sameBoxes(java.util.List<int[]> a, java.util.List<int[]> b) {
+            if (a.size() != b.size()) return false;
+            for (int i = 0; i < a.size(); i++) {
+                if (!java.util.Arrays.equals(a.get(i), b.get(i))) return false;
+            }
+            return true;
+        }
+    }
+
+    public static final class ModePlans {
+        private final long seed;
+        private final java.util.function.Function<String, Integer> phases;
+        private final java.util.Map<Level0PrefabSlices.Owner, ModeBoxes> cells = new java.util.HashMap<>();
+
+        public ModePlans(long seed, java.util.function.Function<String, Integer> phases) {
+            this.seed = seed;
+            this.phases = phases;
+        }
+
+        public ModeBoxes atChunk(int minX, int minZ) {
+            var halls = new java.util.ArrayList<int[]>();
+            var shells = new java.util.ArrayList<int[]>();
+            if (cfg().lampSpaceModes || cfg().prefabTallShaft) {
+                for (int x = Math.floorDiv(minX, CELL) - 1; x <= Math.floorDiv(minX + 15, CELL) + 1; x++) {
+                    for (int z = Math.floorDiv(minZ, CELL) - 1; z <= Math.floorDiv(minZ + 15, CELL) + 1; z++) {
+                        ModeBoxes cell = cells.computeIfAbsent(new Level0PrefabSlices.Owner(x, z), this::atCell);
+                        for (var hall : cell.halls()) {
+                            if (hall[0] <= minX + 15 && hall[1] >= minX && hall[2] <= minZ + 15 && hall[3] >= minZ) {
+                                halls.add(hall);
+                            }
+                        }
+                        shells.addAll(cell.shells());
+                    }
+                }
+            }
+            return new ModeBoxes(halls, shells);
+        }
+
+        private ModeBoxes atCell(Level0PrefabSlices.Owner owner) {
+            int x = owner.x(), z = owner.z(), phase = phases.apply(owner.id());
+            java.util.List<int[]> halls = java.util.List.of(), shells = java.util.List.of();
+            if (cfg().lampSpaceModes) {
+                var room = roomRectOf(seed, x, z, phase);
+                halls = hallLampBoxes(seed, x, z, x * CELL, z * CELL, room[0], room[1], room[2], room[3], phases);
+            }
+            if (cfg().prefabTallShaft) {
+                var shell = prefabShellOf(seed, x, z, phase);
+                if (shell != null) shells = java.util.List.of(shell);
+            }
+            return new ModeBoxes(halls, shells);
+        }
+    }
+
+    public static void placeLamps(ChunkAccess chunk, int minX, int minZ, long worldSeed,
+                                   java.util.function.Function<String, Integer> phaseForRoom, ModeBoxes modes) {
         // Grid cache for this chunk.
         boolean[] xHit = new boolean[20];
         boolean[] zHit = new boolean[20];
@@ -402,39 +466,6 @@ public final class Level0Lamps {
             }
         }
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        // Special corridor boxes around this chunk; normal corridors need no box.
-        java.util.List<int[]> hallBoxes = new java.util.ArrayList<>();
-        if (cfg().lampSpaceModes) {
-            int cellMinX = Math.floorDiv(minX, CELL);
-            int cellMaxX = Math.floorDiv(minX + 15, CELL);
-            int cellMinZ = Math.floorDiv(minZ, CELL);
-            int cellMaxZ = Math.floorDiv(minZ + 15, CELL);
-            for (int ccx = cellMinX - 1; ccx <= cellMaxX + 1; ccx++) {
-                for (int ccz = cellMinZ - 1; ccz <= cellMaxZ + 1; ccz++) {
-                    int phase = phaseForRoom.apply(Level0Layout.roomId(ccx, ccz));
-                    int[] r = roomRectOf(worldSeed, ccx, ccz, phase);
-                    hallBoxes.addAll(hallLampBoxes(worldSeed, ccx, ccz,
-                            ccx * CELL, ccz * CELL, r[0], r[1], r[2], r[3], phaseForRoom));
-                }
-            }
-        }
-        // Exclude upper shells from 3x3 cells; compute once per chunk.
-        java.util.List<int[]> tallShells = new java.util.ArrayList<>();
-        if (cfg().prefabTallShaft) {
-            int cellMinX = Math.floorDiv(minX, CELL);
-            int cellMaxX = Math.floorDiv(minX + 15, CELL);
-            int cellMinZ = Math.floorDiv(minZ, CELL);
-            int cellMaxZ = Math.floorDiv(minZ + 15, CELL);
-            for (int ccx = cellMinX - 1; ccx <= cellMaxX + 1; ccx++) {
-                for (int ccz = cellMinZ - 1; ccz <= cellMaxZ + 1; ccz++) {
-                    int phase = phaseForRoom.apply(Level0Layout.roomId(ccx, ccz));
-                    int[] shell = prefabShellOf(worldSeed, ccx, ccz, phase);
-                    if (shell != null) {
-                        tallShells.add(shell);
-                    }
-                }
-            }
-        }
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
                 if (!chunk.getBlockState(pos.set(x, WALL_MAX_Y, z)).isAir()) {
@@ -443,13 +474,13 @@ public final class Level0Lamps {
                 int wx = minX + x;
                 int wz = minZ + z;
                 // Upper shell lighting is NBT-only; healing uses the same check.
-                if (cfg().prefabTallShaft && isNbtLampZone(tallShells, wx, wz)) {
+                if (cfg().prefabTallShaft && isNbtLampZone(modes.shells(), wx, wz)) {
                     continue;
                 }
                 if (!xHit[wx + ox[z] - xBase] || !zHit[wz + oz[x] - zBase]) {
                     continue;
                 }
-                BlockState st = decideLampState(worldSeed, wx, wz, phaseForRoom, hallBoxes);
+                BlockState st = decideLampState(worldSeed, wx, wz, phaseForRoom, modes.halls());
                 if (st == null) {
                     continue; // Keep the ceiling instead of placing a lamp.
                 }

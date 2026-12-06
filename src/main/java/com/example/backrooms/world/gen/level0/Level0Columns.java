@@ -947,25 +947,36 @@ public final class Level0Columns {
     }
 
     static void placeColumnSlice(ChunkAccess chunk, int minX, int minZ, long worldSeed,
-                                 List<ColumnComponent> comps, BlockState wall, BlockState decor) {
+                                  List<ColumnComponent> comps, BlockState wall, BlockState decor) {
         Rect bounds = new Rect(minX, minZ, minX + 16, minZ + 16);
+        for (ColumnPaint paint : columnPaint(worldSeed, comps, bounds)) {
+            Rect clipped = paint.rect();
+            for (int wx = clipped.x0(); wx < clipped.x1(); wx++) {
+                for (int wz = clipped.z0(); wz < clipped.z1(); wz++) {
+                    setLocal(chunk, minX, minZ, wx, wz, WALL_MIN_Y, paint.trim() ? decor : wall);
+                    for (int y = WALL_MIN_Y + 1; y <= WALL_MAX_Y; y++) {
+                        setLocal(chunk, minX, minZ, wx, wz, y, wall);
+                    }
+                }
+            }
+        }
+    }
+
+    public record ColumnPaint(Rect rect, boolean trim) {
+    }
+
+    public static List<ColumnPaint> columnPaint(long worldSeed, List<ColumnComponent> comps, Rect bounds) {
+        List<ColumnPaint> paints = new ArrayList<>();
         for (ColumnComponent c : comps) {
             if (!intersects(c, bounds)) continue;
             RandomSource rDec = RandomSource.create(columnCompSeed(worldSeed, c.members, COLUMN_DECOR_SALT));
             forEachFootprint(c, foot -> {
                 // Roll before clipping so every slice gets the same trim.
                 boolean useDecor = rDec.nextFloat() < cfg().colDecorP;
-                Rect clipped = foot.intersection(bounds);
-                for (int wx = clipped.x0(); wx < clipped.x1(); wx++) {
-                    for (int wz = clipped.z0(); wz < clipped.z1(); wz++) {
-                        setLocal(chunk, minX, minZ, wx, wz, WALL_MIN_Y, useDecor ? decor : wall);
-                        for (int y = WALL_MIN_Y + 1; y <= WALL_MAX_Y; y++) {
-                            setLocal(chunk, minX, minZ, wx, wz, y, wall);
-                        }
-                    }
-                }
+                if (foot.intersects(bounds)) paints.add(new ColumnPaint(foot.intersection(bounds), useDecor));
             });
         }
+        return paints;
     }
 
     static boolean intersects(ColumnComponent c, Rect bounds) {

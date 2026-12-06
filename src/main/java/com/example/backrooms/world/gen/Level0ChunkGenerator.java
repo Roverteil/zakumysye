@@ -110,6 +110,7 @@ public class Level0ChunkGenerator extends ChunkGenerator {
             data.setCarvedPhase(chunkLong, owner, phaseForRoom.apply(owner));
             data.setPrefabSlices(chunkLong, carved.slices());
             data.recordBackedDoorWalls(chunkLong, carved.backed());
+            data.rebaseGeneratedDependencies(chunk);
         }
     }
 
@@ -156,31 +157,93 @@ public class Level0ChunkGenerator extends ChunkGenerator {
     public static List<DoorWallColumn> carveForRegen(ChunkAccess chunk, StructureTemplateManager templates, long worldSeed,
                                       String style, Function<String, Integer> phaseForRoom, Level0PrefabSlices plan) {
         List<DoorWallColumn> backed = new ArrayList<>();
-        plan.run(() -> carvePlanned(chunk, templates, worldSeed, style, phaseForRoom, plan, backed));
+        plan.run(() -> {
+            var input = prepareRender(templates, worldSeed, phaseForRoom, plan, Rect.chunk(chunk.getPos()),
+                    columnPlans(worldSeed, phaseForRoom), s -> cellConnectors(worldSeed, phaseForRoom, s, true),
+                    new ModePlans(worldSeed, phaseForRoom));
+            carvePlanned(chunk, templates, worldSeed, style, phaseForRoom, plan, backed, input);
+        });
         return List.copyOf(backed);
     }
 
-    private static void carvePlanned(ChunkAccess chunk, StructureTemplateManager templates, long worldSeed,
-                                      String style, Function<String, Integer> phaseForRoom, Level0PrefabSlices plan,
-                                      List<DoorWallColumn> backed) {
-        ChunkPos cp = chunk.getPos();
-        int minX = cp.getMinBlockX();
-        int minZ = cp.getMinBlockZ();
+    public static final class DependencyRenderer {
+        private final StructureTemplateManager templates;
+        private final long seed;
+        private final String style;
+        private final Function<String, Integer> phases;
+        private final Level0PrefabSlices plan;
+        private final Function<Domain, List<ColumnComponent>> columns;
+        private final Map<Owner, List<Connector>> connectors = new HashMap<>();
+        private final ModePlans lamps;
 
-        Owner owner = new Owner(Math.floorDiv(minX, CELL), Math.floorDiv(minZ, CELL));
-        if (plan.accepted(owner.x(), owner.z()) == null) {
-            int phase = phaseForRoom.apply(owner.id());
-            carveProceduralRoom(chunk, minX, minZ, worldSeed, style, phase, owner.x(), owner.z());
+        public DependencyRenderer(StructureTemplateManager templates, long seed, String style,
+                                  Function<String, Integer> phases, Level0PrefabSlices plan) {
+            this.templates = templates;
+            this.seed = seed;
+            this.style = style;
+            this.phases = phases;
+            this.plan = plan;
+            this.columns = columnPlans(seed, phases);
+            this.lamps = new ModePlans(seed, phases);
         }
-        Rect chunkRect = Rect.chunk(cp);
-        List<Level0PrefabSlices.Slice> slices = plan.intersecting(chunkRect);
+
+        public RenderInputs prepare(Rect rect) {
+            RenderInputs[] result = new RenderInputs[1];
+            plan.run(() -> result[0] = prepareRender(templates, seed, phases, plan, rect, columns,
+                    source -> connectors.computeIfAbsent(source, s -> cellConnectors(seed, phases, s, false)),
+                    lamps));
+            return result[0];
+        }
+
+        public List<DoorWallColumn> render(ChunkAccess scratch, RenderInputs input) {
+            Rect rect = input.rect;
+            fillBasePlayable(scratch, rect.x0(), rect.z0(), style, rect.x0(), rect.x1() - 1, rect.z0(), rect.z1() - 1);
+            List<DoorWallColumn> backed = new ArrayList<>();
+            plan.run(() -> carvePlanned(scratch, templates, seed, style, phases, plan, backed, input));
+            return backed;
+        }
+    }
+
+    public record RenderInputs(Rect rect, Owner owner, int phase, boolean ownerHasPrefab,
+                               List<Level0PrefabSlices.Slice> slices, List<Connector> connectors,
+                               Level0WallBacking backing, List<ColumnComponent> columns, ModeBoxes lamps) {
+        public boolean sameAs(RenderInputs other, long seed) {
+            return phase == other.phase && ownerHasPrefab == other.ownerHasPrefab && slices.equals(other.slices)
+                    && connectors.equals(other.connectors)
+                    && (backing == null ? other.backing == null : backing.sameOccupancy(other.backing))
+                    && columnPaint(seed, columns, rect).equals(columnPaint(seed, other.columns, rect))
+                    && lamps.sameAs(other.lamps);
+        }
+    }
+
+    private static RenderInputs prepareRender(StructureTemplateManager templates, long seed,
+            Function<String, Integer> phases, Level0PrefabSlices plan, Rect rect,
+            Function<Domain, List<ColumnComponent>> columns, Function<Owner, List<Connector>> connectors,
+            ModePlans lamps) {
+        Owner owner = new Owner(Math.floorDiv(rect.x0(), CELL), Math.floorDiv(rect.z0(), CELL));
+        List<Connector> local = new ArrayList<>();
+        var backing = planDoorBacking(templates, seed, phases, plan, rect, local, columns, connectors);
+        local.removeIf(c -> (c.doorway() == null || !c.doorway().wallBounds().intersects(rect))
+                && c.openings().stream().noneMatch(o -> o.bounds().intersects(rect)));
+        return new RenderInputs(rect, owner, phases.apply(owner.id()), plan.accepted(owner.x(), owner.z()) != null,
+                plan.intersecting(rect), local, backing, columns.apply(Domain.ofCell(owner.x(), owner.z())),
+                lamps.atChunk(rect.x0(), rect.z0()));
+    }
+
+    private static void carvePlanned(ChunkAccess chunk, StructureTemplateManager templates, long worldSeed,
+                                       String style, Function<String, Integer> phaseForRoom, Level0PrefabSlices plan,
+                                       List<DoorWallColumn> backed, RenderInputs input) {
+        Rect chunkRect = input.rect;
+        int minX = chunkRect.x0(), minZ = chunkRect.z0();
+        if (!input.ownerHasPrefab) {
+            carveProceduralRoom(chunk, minX, minZ, worldSeed, style, input.phase, input.owner.x(), input.owner.z());
+        }
+        var slices = input.slices;
         for (Level0PrefabSlices.Slice slice : slices) {
             placePrefabSlice(chunk, templates, minX, minZ, worldSeed, style, slice);
         }
-        List<Connector> connectors = new ArrayList<>();
-        var columns = columnPlans(worldSeed, phaseForRoom);
-        Level0WallBacking backing = planDoorBacking(templates, worldSeed, phaseForRoom,
-                plan, chunkRect, connectors, columns, true);
+        var connectors = input.connectors;
+        var backing = input.backing;
         Level0WallBacking.Columns flankBacking = backing == null ? (x, z) -> true : backing::isFull;
         plan.protect(chunkRect, slices);
         for (Connector connector : connectors) {
@@ -190,9 +253,9 @@ public class Level0ChunkGenerator extends ChunkGenerator {
         plan.endConnectors();
         // Place columns after carving connectors across 3x3 cells, but before lamps:
         // connectors clear air, columns add walls, and lamps see the final geometry.
-        applyColumnComponents(chunk, minX, minZ, worldSeed, style, columns.apply(Domain.ofCell(owner.x(), owner.z())));
+        applyColumnComponents(chunk, minX, minZ, worldSeed, style, input.columns);
         // Place lamps only after carving: a lamp at CEIL_Y needs air below it at WALL_MAX_Y.
-        placeLamps(chunk, minX, minZ, worldSeed, phaseForRoom);
+        placeLamps(chunk, minX, minZ, worldSeed, phaseForRoom, input.lamps);
         if (backing != null) {
             BlockState wall = LevelPalettes.get(style).wall(), trim = doorTrim(style);
             for (DoorWallColumn column : collectDoorWallPlan(worldSeed, phaseForRoom, chunkRect,
@@ -211,15 +274,26 @@ public class Level0ChunkGenerator extends ChunkGenerator {
     private static Level0WallBacking planDoorBacking(StructureTemplateManager templates, long seed,
             Function<String, Integer> phases, Level0PrefabSlices plan, Rect chunk,
             List<Connector> localConnectors, Function<Domain, List<ColumnComponent>> columns, boolean warnOnFallback) {
+        return planDoorBacking(templates, seed, phases, plan, chunk, localConnectors, columns,
+                source -> cellConnectors(seed, phases, source, warnOnFallback));
+    }
+
+    private static List<Connector> cellConnectors(long seed, Function<String, Integer> phases, Owner source, boolean warn) {
+        int phase = phases.apply(source.id());
+        return Level0Connectors.planCell(seed, source, phase,
+                roomRectOf(seed, source.x(), source.z(), phase), warn, phases);
+    }
+
+    private static Level0WallBacking planDoorBacking(StructureTemplateManager templates, long seed,
+            Function<String, Integer> phases, Level0PrefabSlices plan, Rect chunk,
+            List<Connector> localConnectors, Function<Domain, List<ColumnComponent>> columns,
+            Function<Owner, List<Connector>> sourceConnectors) {
         boolean needsBacking = cfg().partitionsEnabled && cfg().neckLowP > 0;
         int cellX = Math.floorDiv(chunk.x0(), CELL), cellZ = Math.floorDiv(chunk.z0(), CELL);
         Rect wallsInUse = null;
         for (int x = cellX - 1; x <= cellX + 1; x++) {
             for (int z = cellZ - 1; z <= cellZ + 1; z++) {
-                Owner source = new Owner(x, z);
-                int phase = phases.apply(source.id());
-                for (Connector connector : Level0Connectors.planCell(seed, source, phase,
-                        roomRectOf(seed, x, z, phase), warnOnFallback, phases)) {
+                for (Connector connector : sourceConnectors.apply(new Owner(x, z))) {
                     localConnectors.add(connector);
                     if (needsBacking && connector.doorway() != null) {
                         Rect wall = connector.doorway().wallBounds();
@@ -255,10 +329,7 @@ public class Level0ChunkGenerator extends ChunkGenerator {
         for (int x = x0 - 1; x <= x1 + 1; x++) {
             for (int z = z0 - 1; z <= z1 + 1; z++) {
                 if (Math.abs(x - cellX) <= 1 && Math.abs(z - cellZ) <= 1) continue;
-                Owner source = new Owner(x, z);
-                int phase = phases.apply(source.id());
-                for (Connector connector : Level0Connectors.planCell(seed, source, phase,
-                        roomRectOf(seed, x, z, phase), false, phases)) {
+                for (Connector connector : sourceConnectors.apply(new Owner(x, z))) {
                     backing.carve(connector, slices);
                 }
             }

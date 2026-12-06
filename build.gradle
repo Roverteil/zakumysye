@@ -93,6 +93,7 @@ def regressionMains = [
         partitionsRegression: 'com.example.backrooms.world.gen.level0.Level0PartitionsTest',
         wallBackingRegression: 'com.example.backrooms.world.gen.level0.Level0WallBackingTest',
         doorWallRepairRegression: 'com.example.backrooms.world.level0.Level0DoorWallRepairTest',
+        dependencyPatchRegression: 'com.example.backrooms.world.level0.Level0DependencyPatchTest',
         baseColumnRegression: 'com.example.backrooms.world.gen.Level0BaseColumnTest',
         prefabLegacyRegression: 'com.example.backrooms.world.gen.PrefabRoomsLegacyTest',
         seclusionStateRegression: 'com.example.backrooms.seclusion.SeclusionStateTest',
