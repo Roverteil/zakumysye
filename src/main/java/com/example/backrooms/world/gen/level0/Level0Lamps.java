@@ -24,128 +24,9 @@ import static com.example.backrooms.world.gen.level0.Level0Seeds.*;
 /**
  * Level 0 lamps: drifting grid, per-lamp rolls, modes, and final placement pass.
  * Planning uses coordinates, phases, and config; placement checks the carved air.
- * Grid walks stop at GRID_WALK_CAP; the final pass is not restricted by fullCell.
+ * The final pass is not restricted by fullCell.
  */
 public final class Level0Lamps {
-    /** Limit on walks from zero. The grid stops beyond it; leave the algorithm unchanged here. */
-    private static final int GRID_WALK_CAP = 200000;
-
-    /**
-     * Grid spacing is normally 5, with a 5% chance each of 4 and 6.
-     * Roll using the line index counted from zero.
-     */
-    private static int gridStep(long worldSeed, int index, int salt) {
-        float r = RandomSource.create(mixSeed(worldSeed, index, salt, 0)).nextFloat();
-        if (r < 0.05f) {
-            return 4;
-        }
-        if (r < 0.10f) {
-            return 6;
-        }
-        return 5;
-    }
-
-    /**
-     * Grid lines in inclusive world range [lo, hi]. Zero is always a line;
-     * walk independently in each direction using gridStep.
-     * Call once per range, not per position (placeLamps caches per chunk).
-     * Each walk starts at zero and costs O(distance/5).
-     */
-    private static int[] gridLines(long worldSeed, int stepSalt, int lo, int hi) {
-        java.util.ArrayList<Integer> out = new java.util.ArrayList<>();
-        int p = 0;
-        int i = 0;
-        while (p <= hi) {
-            if (p >= lo) {
-                out.add(p);
-            }
-            p += gridStep(worldSeed, i, stepSalt);
-            i++;
-            if (i > GRID_WALK_CAP) {
-                break;
-            }
-        }
-        p = 0;
-        i = -1;
-        while (true) {
-            p -= gridStep(worldSeed, i, stepSalt);
-            if (p < lo) {
-                break;
-            }
-            // Walking down from zero, skip the first values above hi
-            // when the entire window is negative.
-            if (p <= hi) {
-                out.add(p);
-            }
-            i--;
-            if (i < -GRID_WALK_CAP) {
-                break;
-            }
-        }
-        out.sort(null);
-        return out.stream().mapToInt(Integer::intValue).toArray();
-    }
-
-    /** Zone jog step: equally likely −1, 0, or +1. Roll by zone index k from zero. */
-    private static int gridZoneStep(long worldSeed, int k, int salt) {
-        return RandomSource.create(mixSeed(worldSeed, k, salt, 0)).nextInt(3) - 1;
-    }
-
-    /** Uniform jog zone length of 5–15 blocks, rolled by zone index k from zero. */
-    private static int gridZoneLen(long worldSeed, int k, int salt) {
-        return 5 + RandomSource.create(mixSeed(worldSeed, k, salt, 0)).nextInt(11);
-    }
-
-    /** Clamp the jog walk so the origin offset stays within ±2. */
-    private static int clampJog(int o) {
-        return Math.max(-2, Math.min(2, o));
-    }
-
-    /**
-     * Grid origin offset at each coordinate in [lo, hi] (array length hi-lo+1).
-     * The axis is split into zones of 5–15 blocks from zero. Zone 0 has offset 0;
-     * each later zone shifts by −1, 0, or +1 from the last, clamped to ±2.
-     * Call once per chunk range, not per position.
-     */
-    private static int[] gridOffsets(long worldSeed, int lenSalt, int stepSalt, int lo, int hi) {
-        int[] out = new int[hi - lo + 1];
-        // Positive direction, including zone 0 with offset 0.
-        int b = 0;
-        int k = 0;
-        int o = 0;
-        while (b <= hi) {
-            int e = b + gridZoneLen(worldSeed, k, lenSalt); // Exclusive.
-            if (k > 0) {
-                o = clampJog(o + gridZoneStep(worldSeed, k, stepSalt));
-            }
-            for (int q = Math.max(b, lo); q < Math.min(e, hi + 1); q++) {
-                out[q - lo] = o;
-            }
-            b = e;
-            k++;
-            if (k > GRID_WALK_CAP) {
-                break;
-            }
-        }
-        // Negative direction.
-        b = 0;
-        k = -1;
-        o = 0;
-        while (b > lo) {
-            int s = b - gridZoneLen(worldSeed, k, lenSalt); // Inclusive.
-            o = clampJog(o + gridZoneStep(worldSeed, k, stepSalt));
-            for (int q = Math.max(s, lo); q < Math.min(b, hi + 1); q++) {
-                out[q - lo] = o;
-            }
-            b = s;
-            k--;
-            if (k < -GRID_WALK_CAP) {
-                break;
-            }
-        }
-        return out;
-    }
-
     /**
      * Per position, roll for ceiling first, then trap, then stable versus buzzing
      * (odds from cfg()). Rolls use seed and position, not phase; null leaves the ceiling.
@@ -441,30 +322,7 @@ public final class Level0Lamps {
 
     public static void placeLamps(ChunkAccess chunk, int minX, int minZ, long worldSeed,
                                    java.util.function.Function<String, Integer> phaseForRoom, ModeBoxes modes) {
-        // Grid cache for this chunk.
-        boolean[] xHit = new boolean[20];
-        boolean[] zHit = new boolean[20];
-        int[] ox = new int[16]; // X-line jog by Z (zero when disabled).
-        int[] oz = new int[16]; // Z-line jog by X.
-        int xBase = minX - 2;
-        int zBase = minZ - 2;
-        if (cfg().lampGridJitter) {
-            for (int q : gridLines(worldSeed, GRID_X_STEP_SALT, xBase, xBase + 19)) {
-                xHit[q - xBase] = true;
-            }
-            for (int q : gridLines(worldSeed, GRID_Z_STEP_SALT, zBase, zBase + 19)) {
-                zHit[q - zBase] = true;
-            }
-            ox = gridOffsets(worldSeed, GRID_OX_LEN_SALT, GRID_OX_STEP_SALT, minZ, minZ + 15);
-            oz = gridOffsets(worldSeed, GRID_OZ_LEN_SALT, GRID_OZ_STEP_SALT, minX, minX + 15);
-        } else {
-            for (int q = xBase; q < xBase + 20; q++) {
-                xHit[q - xBase] = Math.floorMod(q, 5) == 0;
-            }
-            for (int q = zBase; q < zBase + 20; q++) {
-                zHit[q - zBase] = Math.floorMod(q, 5) == 0;
-            }
-        }
+        var grid = Level0LampGrid.atChunk(worldSeed, minX, minZ, cfg().lampGridJitter);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
@@ -477,7 +335,7 @@ public final class Level0Lamps {
                 if (cfg().prefabTallShaft && isNbtLampZone(modes.shells(), wx, wz)) {
                     continue;
                 }
-                if (!xHit[wx + ox[z] - xBase] || !zHit[wz + oz[x] - zBase]) {
+                if (!grid.matches(x, z)) {
                     continue;
                 }
                 BlockState st = decideLampState(worldSeed, wx, wz, phaseForRoom, modes.halls());
@@ -567,32 +425,7 @@ public final class Level0Lamps {
                 }
             }
         }
-        // Cache the grid as in placeLamps.
-        boolean[] xHit = new boolean[20];
-        boolean[] zHit = new boolean[20];
-        int[] ox = new int[16];
-        int[] oz = new int[16];
-        int xBase = minX - 2;
-        int zBase = minZ - 2;
-        if (cfg().lampGridJitter) {
-            for (int q : gridLines(worldSeed, GRID_X_STEP_SALT, xBase, xBase + 19)) {
-                int i = q - xBase;
-                if (i >= 0 && i < 20) xHit[i] = true;
-            }
-            for (int q : gridLines(worldSeed, GRID_Z_STEP_SALT, zBase, zBase + 19)) {
-                int i = q - zBase;
-                if (i >= 0 && i < 20) zHit[i] = true;
-            }
-            ox = gridOffsets(worldSeed, GRID_OX_LEN_SALT, GRID_OX_STEP_SALT, minZ, minZ + 15);
-            oz = gridOffsets(worldSeed, GRID_OZ_LEN_SALT, GRID_OZ_STEP_SALT, minX, minX + 15);
-        } else {
-            for (int q = xBase; q < xBase + 20; q++) {
-                xHit[q - xBase] = Math.floorMod(q, 5) == 0;
-            }
-            for (int q = zBase; q < zBase + 20; q++) {
-                zHit[q - zBase] = Math.floorMod(q, 5) == 0;
-            }
-        }
+        var grid = Level0LampGrid.atChunk(worldSeed, minX, minZ, cfg().lampGridJitter);
         BlockState ceiling = LevelPalettes.get(style).ceiling();
         net.minecraft.world.level.block.Block buzz = Blocks.BUZZING_LAMP.get();
         net.minecraft.world.level.block.Block steady = Blocks.STEADY_BUZZING_LAMP.get();
@@ -619,12 +452,8 @@ public final class Level0Lamps {
                 }
                 boolean belowAir = level.getBlockState(pos.set(wx, WALL_MAX_Y, wz)).isAir();
                 BlockState want = null;
-                if (belowAir) {
-                    int xi = wx + ox[z] - xBase;
-                    int zi = wz + oz[x] - zBase;
-                    if (xi >= 0 && xi < 20 && zi >= 0 && zi < 20 && xHit[xi] && zHit[zi]) {
-                        want = decideLampState(worldSeed, wx, wz, phaseForRoom, hallBoxes);
-                    }
+                if (belowAir && grid.matches(x, z)) {
+                    want = decideLampState(worldSeed, wx, wz, phaseForRoom, hallBoxes);
                 }
                 if (want == null) {
                     // Expect a bare ceiling. Chunk writes do not send packets;

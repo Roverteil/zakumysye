@@ -85,6 +85,7 @@ def regressionMains = [
         configRegression: 'com.example.backrooms.config.ConfigRegressionMain',
         relightQueueRegression: 'com.example.backrooms.command.RelightWorkQueueTest',
         lampGeometryRegression: 'com.example.backrooms.world.gen.level0.Level0LampGeometryTest',
+        lampGridRegression: 'com.example.backrooms.world.gen.level0.Level0LampGridTest',
         blockOpsRegression: 'com.example.backrooms.world.gen.level0.Level0BlockOpsTest',
         prefabCacheRegression: 'com.example.backrooms.world.gen.level0.Level0PrefabCacheTest',
         prefabRotationRegression: 'com.example.backrooms.world.gen.level0.Level0PrefabRotationTest',
