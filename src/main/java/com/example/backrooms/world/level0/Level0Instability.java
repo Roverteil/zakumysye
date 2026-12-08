@@ -910,9 +910,10 @@ public class Level0Instability {
             Rect r = region.rect();
             if (region.oldTopY() > Level0Constants.CAP_Y) clearPrefabTop(chunk, r, region.oldTopY());
             if (!config.regenReset && !region.resetRequired()) continue;
-            if (!config.regenSplitMass || region.lowY() < Level0Constants.FLOOR_Y) {
-                Level0BlockOps.fillBaseDeep(chunk, cp.getMinBlockX(), cp.getMinBlockZ(), style,
-                        r.x0(), r.x1() - 1, r.z0(), r.z1() - 1);
+            if (!config.regenSplitMass || region.lowY() <= Level0Constants.UNDER_FLOOR_Y) {
+                Level0BlockOps.restoreBelowFloor(chunk, cp.getMinBlockX(), cp.getMinBlockZ(),
+                        r.x0(), r.x1() - 1, r.z0(), r.z1() - 1,
+                        config.regenSplitMass ? region.lowY() : Level0Constants.BOTTOM_CAP_Y);
             }
             Level0BlockOps.fillBasePlayable(chunk, cp.getMinBlockX(), cp.getMinBlockZ(), style,
                     r.x0(), r.x1() - 1, r.z0(), r.z1() - 1);

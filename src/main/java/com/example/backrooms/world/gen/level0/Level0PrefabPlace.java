@@ -19,6 +19,7 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlac
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 
+import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -75,39 +76,9 @@ public final class Level0PrefabPlace {
         }
     }
 
-    /**
-     * Floor-level AIR cuts a shaft through y=BOTTOM_CAP_Y..UNDER_FLOOR_Y
-     * (0..30: cap slab, mass, bottom cap) into the void below min_y.
-     * The fall is fatal; it does not teleport players between levels.
-     */
+    /** Open the slab and any legacy blocks below this shaft column into the void. */
     public static void cutBottomShaft(ChunkAccess chunk, int minX, int minZ, int wx, int wz) {
-        for (int y = BOTTOM_CAP_Y; y <= UNDER_FLOOR_Y; y++) {
-            setLocal(chunk, minX, minZ, wx, wz, y, Air());
-        }
-    }
-
-    /**
-     * Line the shaft rim: replace the cap slabs (UNDER_FLOOR_Y) in the four adjacent
-     * columns with style wallpaper so no reality failure layer shows around the hole
-     * or hanging carpet. Write only to this chunk; the caller checks template markers
-     * from every slice to cover chunk boundaries.
-     */
-    public static void dressShaftRim(ChunkAccess chunk, int minX, int minZ, String style,
-                                      int wx, int wz) {
-        BlockState cap = com.example.backrooms.block.Blocks.REALITY_FAILURE_1.get()
-                .defaultBlockState();
-        BlockState wall = LevelPalettes.get(style).wall();
-        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        for (int[] d : dirs) {
-            int lx = wx + d[0] - minX;
-            int lz = wz + d[1] - minZ;
-            if (lx < 0 || lx >= 16 || lz < 0 || lz >= 16) {
-                continue;
-            }
-            if (chunk.getBlockState(new BlockPos(lx, UNDER_FLOOR_Y, lz)).equals(cap)) {
-                setBlockSmart(chunk, new BlockPos(lx, UNDER_FLOOR_Y, lz), wall);
-            }
-        }
+        clearLowerColumn(chunk, minX, minZ, wx, wz, BOTTOM_CAP_Y, UNDER_FLOOR_Y);
     }
 
     /**
@@ -198,18 +169,14 @@ public final class Level0PrefabPlace {
     }
 
     /**
-     * Open the mass below a deep prefab, mirroring cutTallOpening. Run before NBT
-     * placement across the exact footprint at y=BOTTOM_CAP_Y..UNDER_FLOOR_Y
-     * (bottom cap, mass, and cap slab). Place NBT afterward at originY=FLOOR_Y-D+lift
-     * to preserve the bottom of the structure.
+     * Clear the under-floor slab and any legacy blocks below a deep prefab, before
+     * placing its NBT at originY=FLOOR_Y-D+lift.
      */
     public static void cutBottomOpening(ChunkAccess chunk, int minX, int minZ,
                                          int rx0, int rz0, int rx1, int rz1) {
-        for (int wx = rx0; wx < rx1; wx++) {
-            for (int wz = rz0; wz < rz1; wz++) {
-                for (int y = BOTTOM_CAP_Y; y <= UNDER_FLOOR_Y; y++) {
-                    setLocal(chunk, minX, minZ, wx, wz, y, Air());
-                }
+        for (int wx = Math.max(rx0, minX); wx < Math.min(rx1, minX + 16); wx++) {
+            for (int wz = Math.max(rz0, minZ); wz < Math.min(rz1, minZ + 16); wz++) {
+                cutBottomShaft(chunk, minX, minZ, wx, wz);
             }
         }
     }
@@ -228,14 +195,26 @@ public final class Level0PrefabPlace {
     public static void buildBottomCasing(ChunkAccess chunk, int minX, int minZ, String style,
                                           int rx0, int rz0, int rx1, int rz1,
                                           int d, int lift) {
-        int botSlab = FLOOR_Y - d - 1 + lift;
-        int botCap = FLOOR_Y - d - 2 + lift;
+        buildLowerCasing(chunk, minX, minZ, style, rx0, rz0, rx1, rz1,
+                FLOOR_Y - d + lift, UNDER_FLOOR_Y);
+    }
+
+    /** Support a lift-only sunken interior without replacing its slab or NBT. */
+    public static void buildSunkenSupport(ChunkAccess chunk, int minX, int minZ, String style,
+                                          int rx0, int rz0, int rx1, int rz1, int originY) {
+        buildLowerCasing(chunk, minX, minZ, style, rx0, rz0, rx1, rz1, originY, UNDER_FLOOR_Y - 1);
+    }
+
+    private static void buildLowerCasing(ChunkAccess chunk, int minX, int minZ, String style,
+                                         int rx0, int rz0, int rx1, int rz1, int originY, int rimTop) {
+        int botSlab = originY - 1;
+        int botCap = originY - 2;
         BlockState wall = LevelPalettes.get(style).wall();
         BlockState floor = LevelPalettes.get(style).floor();
         BlockState cap = com.example.backrooms.block.Blocks.REALITY_FAILURE_1.get()
                 .defaultBlockState();
         // R1: perimeter wallpaper, including corners.
-        for (int y = botSlab; y <= UNDER_FLOOR_Y; y++) {
+        for (int y = botSlab; y <= rimTop; y++) {
             for (int wx = rx0 - 1; wx <= rx1; wx++) {
                 setLocal(chunk, minX, minZ, wx, rz0 - 1, y, wall);
                 setLocal(chunk, minX, minZ, wx, rz1, y, wall);
@@ -253,7 +232,7 @@ public final class Level0PrefabPlace {
         }
         // R2: reality failure through UNDER_FLOOR. Neighboring cap slabs already
         // use the same block, so replacing them is a no-op.
-        for (int y = botSlab; y <= UNDER_FLOOR_Y; y++) {
+        for (int y = botSlab; y <= rimTop; y++) {
             for (int wx = rx0 - 2; wx <= rx1 + 1; wx++) {
                 setLocal(chunk, minX, minZ, wx, rz0 - 2, y, cap);
                 setLocal(chunk, minX, minZ, wx, rz1 + 1, y, cap);
@@ -278,10 +257,70 @@ public final class Level0PrefabPlace {
      * reload/remove, so the same ID in a new world or datapack cannot reuse old blocks.
      * Values do not retain the template.
      */
-    private static final Map<StructureTemplate, Map<PrefabBlockKey,
-            List<StructureTemplate.StructureBlockInfo>>> PREFAB_BLOCK_CACHE = new WeakHashMap<>();
+    private static final Map<StructureTemplate, Map<PrefabBlockKey, Placement>> PREFAB_BLOCK_CACHE =
+            new WeakHashMap<>();
 
     private record PrefabBlockKey(Rotation rotation, int originY) {
+    }
+
+    private record Placement(List<StructureTemplate.StructureBlockInfo> blocks, ShaftMask shafts) {
+    }
+
+    static final class ShaftMask {
+        private final int width, length;
+        private final BitSet holes = new BitSet();
+
+        ShaftMask(int width, int length) {
+            this.width = width;
+            this.length = length;
+        }
+
+        void add(int x, int z) {
+            if (inside(x, z)) holes.set(x * length + z);
+        }
+
+        boolean contains(int x, int z) {
+            return inside(x, z) && holes.get(x * length + z);
+        }
+
+        private boolean inside(int x, int z) {
+            return x >= 0 && x < width && z >= 0 && z < length;
+        }
+
+        private boolean near(int x, int z, int radius) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (contains(x + dx, z + dz)) return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    /** Open shaft, with wallpaper inside and an unbreakable outer ring like the upper casing. */
+    static void finishShafts(ChunkAccess chunk, int minX, int minZ, int ox, int oz, int originY,
+                             ShaftMask shafts, BlockState wall, BlockState cap, boolean line) {
+        if (shafts.holes.isEmpty()) return;
+        for (int wx = Math.max(minX, ox - 2); wx < Math.min(minX + 16, ox + shafts.width + 2); wx++) {
+            for (int wz = Math.max(minZ, oz - 2); wz < Math.min(minZ + 16, oz + shafts.length + 2); wz++) {
+                int x = wx - ox, z = wz - oz;
+                if (shafts.contains(x, z)) continue;
+                if ((shafts.contains(x - 1, z) || shafts.contains(x + 1, z)
+                        || shafts.contains(x, z - 1) || shafts.contains(x, z + 1))
+                        && chunk.getBlockState(new BlockPos(wx, UNDER_FLOOR_Y, wz)).equals(cap)) {
+                    setLocal(chunk, minX, minZ, wx, wz, UNDER_FLOOR_Y, wall);
+                }
+                if (!line) continue;
+                boolean inner = shafts.near(x, z, 1);
+                if (!inner && !shafts.near(x, z, 2)) continue;
+                setLocal(chunk, minX, minZ, wx, wz, BOTTOM_CAP_Y, cap);
+                // Do not put an outer shell block inside a sunken NBT interior.
+                int top = shafts.inside(x, z) ? Math.min(originY, UNDER_FLOOR_Y) : UNDER_FLOOR_Y;
+                for (int y = BOTTOM_CAP_Y + 1; y < top; y++) {
+                    setLocal(chunk, minX, minZ, wx, wz, y, inner ? wall : cap);
+                }
+            }
+        }
     }
 
     /**
@@ -294,21 +333,46 @@ public final class Level0PrefabPlace {
         }
     }
 
-    private static List<StructureTemplate.StructureBlockInfo> cachedPrefabBlocks(
+    private static Placement cachedPlacement(
             StructureTemplate template, Rotation rotation, int originY) {
-        Map<PrefabBlockKey, List<StructureTemplate.StructureBlockInfo>> variants;
+        Map<PrefabBlockKey, Placement> variants;
         synchronized (PREFAB_BLOCK_CACHE) {
             variants = PREFAB_BLOCK_CACHE.computeIfAbsent(template, ignored -> new ConcurrentHashMap<>());
         }
         PrefabBlockKey key = new PrefabBlockKey(rotation, originY);
-        return variants.computeIfAbsent(key,
-                ignored -> List.copyOf(readAllPrefabBlocks(template, rotation, originY)));
+        return variants.computeIfAbsent(key, ignored -> {
+            var size = Level0Prefabs.rotatedSize(template.getSize(), rotation);
+            var blocks = List.copyOf(readAllPrefabBlocks(template, rotation, originY));
+            return new Placement(blocks, floorOpenings(size, blocks, originY));
+        });
+    }
+
+    static ShaftMask floorOpenings(Vec3i size, List<StructureTemplate.StructureBlockInfo> blocks, int originY) {
+        ShaftMask shafts = new ShaftMask(size.getX(), size.getZ());
+        for (var info : blocks) {
+            BlockPos p = info.pos();
+            if (p.getY() == originY && opensShaft(info.state())) shafts.add(p.getX(), p.getZ());
+        }
+        return shafts;
     }
 
     /** airPlace=false preserves legacy no-op placement without caching an empty list. */
     static List<StructureTemplate.StructureBlockInfo> blocksForPlacement(
             StructureTemplate template, Rotation rotation, int originY, boolean airPlace) {
-        return airPlace ? cachedPrefabBlocks(template, rotation, originY) : List.of();
+        return airPlace ? cachedPlacement(template, rotation, originY).blocks : List.of();
+    }
+
+    public static boolean hasBottomShaft(StructureTemplateManager templates, Level0PrefabSlices.Slice slice,
+                                         int originY) {
+        if (!cfg().prefabAirPlace) return false;
+        var template = templates.getOrCreate(slice.prefab().id());
+        return matchesPrefabSize(template, slice.prefab())
+                && !cachedPlacement(template, slice.rotation(), originY).shafts.holes.isEmpty();
+    }
+
+    private static boolean opensShaft(BlockState state) {
+        var marker = com.example.backrooms.block.Blocks.SHAFT_MARKER;
+        return state.isAir() || (marker.isPresent() && state.is(marker.get()));
     }
 
     /** Project only prefab operations that can touch the wall band. */
@@ -425,17 +489,16 @@ public final class Level0PrefabPlace {
     public static boolean tryPlacePrefab(ChunkAccess chunk, StructureTemplateManager templates,
                                           int minX, int minZ, long worldSeed, String style,
                                           PrefabRooms.Prefab prefab, Rotation rotation, int ox, int oz,
-                                          boolean paletteSwap, int originY) {
+                                          boolean paletteSwap, int originY, boolean lineShafts) {
         StructureTemplate template = templates.getOrCreate(prefab.id());
         if (!matchesPrefabSize(template, prefab)) {
             return false;
         }
 
         // The cache stores relative X/Z and world Y; add ox/oz to translate.
-        boolean airPlace = cfg().prefabAirPlace;
-        List<StructureTemplate.StructureBlockInfo> infos =
-                blocksForPlacement(template, rotation, originY, airPlace);
-        for (StructureTemplate.StructureBlockInfo info : infos) {
+        if (!cfg().prefabAirPlace) return true;
+        Placement placement = cachedPlacement(template, rotation, originY);
+        for (StructureTemplate.StructureBlockInfo info : placement.blocks) {
             BlockPos rp = info.pos();
             int wx = ox + rp.getX();
             int wz = oz + rp.getZ();
@@ -450,12 +513,10 @@ public final class Level0PrefabPlace {
             boolean shaftMarker = state.is(
                     com.example.backrooms.block.Blocks.SHAFT_MARKER.get());
             BlockState placed = shaftMarker
-                    ? Air() // With airPlace=false, infos is empty and no marker reaches here.
+                    ? Air()
                     : (paletteSwap ? LevelPalettes.swapForStyle(style, state) : state);
             setBlockSmart(chunk, new BlockPos(lx, rp.getY(), lz), placed);
-            // The NBT floor is at originY; AIR or a marker cuts through the lower mass into the void.
-            if (rp.getY() == originY
-                    && (shaftMarker || state.isAir())) {
+            if (rp.getY() == originY && opensShaft(state)) {
                 cutBottomShaft(chunk, minX, minZ, wx, wz);
             }
             // ProtoChunk does not create BEs automatically. For live chunks, also
@@ -465,23 +526,10 @@ public final class Level0PrefabPlace {
                 createPrefabLampEntity(chunk, worldSeed, wx, rp.getY(), wz, placed);
             }
         }
-        // Check shafts across all slices: a rim can touch this chunk even if
-        // its marker was filtered out above. Writes remain chunk-local.
-        if (airPlace) {
-            for (StructureTemplate.StructureBlockInfo info : infos) {
-                BlockPos rp = info.pos();
-                if (rp.getY() != originY) {
-                    continue;
-                }
-                BlockState state = info.state();
-                boolean shaft = state.isAir() || state.is(
-                        com.example.backrooms.block.Blocks.SHAFT_MARKER.get());
-                if (!shaft) {
-                    continue;
-                }
-                dressShaftRim(chunk, minX, minZ, style,
-                        ox + rp.getX(), oz + rp.getZ());
-            }
+        // The entire mask participates, even when this chunk contains only the rim.
+        if (!placement.shafts.holes.isEmpty()) {
+            finishShafts(chunk, minX, minZ, ox, oz, originY, placement.shafts, LevelPalettes.get(style).wall(),
+                    com.example.backrooms.block.Blocks.REALITY_FAILURE_1.get().defaultBlockState(), lineShafts);
         }
         return true;
     }

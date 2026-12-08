@@ -16,9 +16,9 @@ final class Level0BaseColumn {
         BlockState[] states = new BlockState[Math.max(0, endY - minY)];
         for (int i = 0; i < states.length; i++) {
             int y = minY + i;
-            if (y < BOTTOM_CAP_Y) {
+            if (y < UNDER_FLOOR_Y) {
                 states[i] = Blocks.AIR.defaultBlockState();
-            } else if (y == BOTTOM_CAP_Y || y == UNDER_FLOOR_Y || y == CAP_Y) {
+            } else if (y == UNDER_FLOOR_Y || y == CAP_Y) {
                 states[i] = cap;
             } else if (y == FLOOR_Y) {
                 states[i] = palette.floor();

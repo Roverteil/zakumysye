@@ -88,6 +88,7 @@ public final class Level0PrefabSlices {
     private final long seed;
     private final Function<String, Integer> phases;
     private final Predicate<PrefabRooms.Prefab> templateReady;
+    private final Predicate<Slice> opensBottomShaft;
     private final Map<Owner, Optional<Slice>> candidates = new HashMap<>();
     private final Map<Owner, Optional<Slice>> accepted = new HashMap<>();
     private final Map<PrefabRooms.Prefab, Boolean> templates = new HashMap<>();
@@ -97,9 +98,15 @@ public final class Level0PrefabSlices {
 
     public Level0PrefabSlices(long seed, Function<String, Integer> phases,
                               Predicate<PrefabRooms.Prefab> templateReady) {
+        this(seed, phases, templateReady, ignored -> false);
+    }
+
+    public Level0PrefabSlices(long seed, Function<String, Integer> phases,
+                              Predicate<PrefabRooms.Prefab> templateReady, Predicate<Slice> opensBottomShaft) {
         this.seed = seed;
         this.phases = phases;
         this.templateReady = templateReady;
+        this.opensBottomShaft = opensBottomShaft;
     }
 
     public static Level0PrefabSlices active(long seed) {
@@ -151,7 +158,7 @@ public final class Level0PrefabSlices {
     public Map<Owner, Level0PrefabSliceStamp> stamps(Rect chunk) {
         Map<Owner, Level0PrefabSliceStamp> result = new HashMap<>();
         for (Slice slice : intersecting(chunk)) {
-            result.put(slice.owner, Level0PrefabSliceStamp.of(seed, slice));
+            result.put(slice.owner, Level0PrefabSliceStamp.of(seed, slice, opensBottomShaft));
         }
         return result;
     }

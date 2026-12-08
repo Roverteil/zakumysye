@@ -104,7 +104,7 @@ public class Blocks {
     public static final RegistryObject<Block> DEACTIVATED_REALITY_ANCHOR = registerBlock("deactivated_reality_anchor",
             DeactivatedRealityAnchorBlock::new);
 
-    // Reality Failure 1 is Level 0's bedrock (CAP_Y=37, the layer beneath the floor, and the bottom cap).
+    // Reality Failure 1 is Level 0's bedrock (top and under-floor slabs, and prefab casing).
     // Bypass registerBlock(): a custom item glitches the name in real time.
     public static final RegistryObject<Block> REALITY_FAILURE_1 =
             BLOCKS.register("reality_failure_1", RealityFailure1Block::new);

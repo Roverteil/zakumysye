@@ -56,8 +56,8 @@ public final class Level0BaseColumnTest {
     private static BlockState expected(int y, LevelHeightAccessor height,
                                        LevelPalettes.LevelPalette palette, BlockState cap) {
         if (y < height.getMinBuildHeight() || y >= height.getMaxBuildHeight()
-                || y < BOTTOM_CAP_Y || y > CAP_Y) return Blocks.AIR.defaultBlockState();
-        if (y == BOTTOM_CAP_Y || y == UNDER_FLOOR_Y || y == CAP_Y) return cap;
+                 || y < UNDER_FLOOR_Y || y > CAP_Y) return Blocks.AIR.defaultBlockState();
+         if (y == UNDER_FLOOR_Y || y == CAP_Y) return cap;
         if (y == FLOOR_Y) return palette.floor();
         if (y == CEIL_Y) return palette.ceiling();
         return palette.wall();

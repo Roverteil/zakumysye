@@ -119,6 +119,21 @@ public final class Level0PrefabSlicesTest {
                         "A foreign slice unnecessarily reset the entire chunk: " + pos);
             }
         }
+        Rect chunk = Rect.chunk(chunks.get(0));
+        var elevated = new Level0PrefabSliceStamp(CORRIDOR, 1, FOOTPRINT.expanded(2), 34, 50);
+        var resetElevated = Level0SliceRegen.regions(chunk, null, Level0SliceRegen.owner(chunks.get(0)),
+                Map.of(CORRIDOR, elevated), Map.of());
+        check(resetElevated.stream().anyMatch(r -> r.rect().equals(elevated.writes().intersection(chunk))
+                        && r.lowY() == 30 && r.resetRequired()),
+                "Changing an elevated deep prefab must restore the under-floor slab, even with reset=false");
+
+        var beforeWithShaft = new Level0PrefabSlices(SEED, id -> 0, prefab -> true, s -> s.owner().equals(CORRIDOR));
+        var shaft = beforeWithShaft.stamps(chunk).get(CORRIDOR);
+        check(!before.accepted(CORRIDOR.x(), CORRIDOR.z()).prefab().hole() && shaft.lowY() == 0,
+                "The written shaft must be recorded even without the registry hole flag");
+        check(Level0SliceRegen.regions(chunk, null, Level0SliceRegen.owner(chunks.get(0)),
+                        Map.of(CORRIDOR, shaft), Map.of()).stream()
+                .anyMatch(r -> r.lowY() == 0 && r.resetRequired()), "Shaft support must be cleared to Y=0");
         var reverse = new Level0PrefabSlices(SEED, id -> 0, prefab -> true);
         Collections.reverse(chunks);
         for (ChunkPos pos : chunks) {

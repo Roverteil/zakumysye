@@ -150,7 +150,10 @@ public class Level0ChunkGenerator extends ChunkGenerator {
 
     public static Level0PrefabSlices prefabPlan(StructureTemplateManager templates, long seed,
                                                 Function<String, Integer> phases) {
-        return new Level0PrefabSlices(seed, phases, prefab -> prefabTemplateReady(templates, prefab));
+        return new Level0PrefabSlices(seed, phases, prefab -> prefabTemplateReady(templates, prefab), slice -> {
+            var heights = prefabHeights(seed, slice);
+            return heights.depth() == 0 && hasBottomShaft(templates, slice, heights.originY());
+        });
     }
 
     /** Caller binds config, scopes writes, and keeps only returned candidates inside the reset region. */
@@ -525,9 +528,11 @@ public class Level0ChunkGenerator extends ChunkGenerator {
                 warnHoleDepth(PrefabRooms.shortId(prefab));
             }
             cutBottomOpening(chunk, minX, minZ, f.x0(), f.z0(), f.x1(), f.z1());
+        } else if (lift < 0) {
+            buildSunkenSupport(chunk, minX, minZ, style, f.x0(), f.z0(), f.x1(), f.z1(), originY);
         }
         tryPlacePrefab(chunk, templates, minX, minZ, seed, style, prefab, slice.rotation(),
-                f.x0(), f.z0(), slice.paletteSwap(), originY);
+                f.x0(), f.z0(), slice.paletteSwap(), originY, depth == 0);
         if (shafted) {
             buildTallCasing(chunk, minX, minZ, style, f.x0(), f.z0(), f.x1(), f.z1(), h, lift);
         }

@@ -73,7 +73,7 @@ public class LevelConfig {
     public final boolean regenResync;
     /** Skip unchanged block writes during regen; false always writes. */
     public final boolean regenSkipSame;
-    /** Fill playable layers 31..37 during regen, adding deep layers 0..30 only for deep/tall resets. */
+    /** Reset layers 31..37 plus the affected lower prefab band; false always resets 0..37. */
     public final boolean regenSplitMass;
     /** Resync and relight only the changed area during regen, rather than the whole chunk. */
     public final boolean regenDirtyResync;

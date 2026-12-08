@@ -65,7 +65,7 @@ regen:
   reset: true             # Reset the block mass; false is an emergency rollback that can leave old-phase remnants.
   resync: true            # Send updated slices to clients after recarving.
   skipSame: true          # Skip unchanged blocks; false always writes as before.
-  splitMass: true         # Fill playable layers 31..37, plus 0..30 for deep/hole phases; false always fills 0..37.
+  splitMass: true         # Reset 31..37 plus affected lower prefab layers; false always resets 0..37.
   dirtyResync: true       # Resync, relight, and follow up only on changed areas and chunks; false processes the whole chunk and square.
   scheduler: true         # Schedule phase bumps on ServerTick; loadBump controls legacy bumps separately.
   loadBump: false         # Legacy phase bump on chunk load.

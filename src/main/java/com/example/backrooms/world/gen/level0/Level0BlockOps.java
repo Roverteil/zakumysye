@@ -123,45 +123,38 @@ public final class Level0BlockOps {
         }
     }
 
-    /**
-     * Fill a world-space rectangle with base mass from the style palette
-     * (floor, walls, ceiling, and reality failure). Shared by fillFromNoise
-     * and regen reset: mass overwrites old phases before carving the current layout.
-     * Use reality_failure_1 instead of bedrock at CAP_Y and UNDER_FLOOR_Y.
-     * Generation fills everything; live recarve with {@code regen.splitMass}
-     * can use only {@link #fillBasePlayable} (see resetAndRecarve).
-     */
+    /** Generate the base slab and playable storey on an empty chunk, leaving the void below untouched. */
     public static void fillBase(ChunkAccess chunk, int minX, int minZ, String style,
-                                int wx0, int wx1, int wz0, int wz1) {
-        fillBaseDeep(chunk, minX, minZ, style, wx0, wx1, wz0, wz1);
+                                 int wx0, int wx1, int wz0, int wz1) {
+        restoreBelowFloor(chunk, minX, minZ, wx0, wx1, wz0, wz1, UNDER_FLOOR_Y);
         fillBasePlayable(chunk, minX, minZ, style, wx0, wx1, wz0, wz1);
     }
 
-    /**
-     * Deep mass at 0..30 (bottom cap, walls at 1..29, and the cap slab below the floor).
-     * Shallow recarve skips it when no deep or hole prefabs are involved, preserving
-     * player edits below the floor (see resetAndRecarve).
-     */
-    public static void fillBaseDeep(ChunkAccess chunk, int minX, int minZ, String style,
-                                    int wx0, int wx1, int wz0, int wz1) {
-        BlockState wall = LevelPalettes.get(style).wall();
-        BlockState cap = Blocks.REALITY_FAILURE_1.get().defaultBlockState();
+    /** Restore the slab and erase only the affected height band below it. */
+    public static void restoreBelowFloor(ChunkAccess chunk, int minX, int minZ,
+                                         int wx0, int wx1, int wz0, int wz1, int lowY) {
+        restoreBelowFloor(chunk, minX, minZ, wx0, wx1, wz0, wz1, lowY,
+                Blocks.REALITY_FAILURE_1.get().defaultBlockState());
+    }
 
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        for (int wx = Math.min(wx0, wx1); wx <= Math.max(wx0, wx1); wx++) {
-            for (int wz = Math.min(wz0, wz1); wz <= Math.max(wz0, wz1); wz++) {
-                int x = wx - minX;
-                int z = wz - minZ;
-                if (x < 0 || x >= 16 || z < 0 || z >= 16) {
-                    continue; // Another chunk fills this part of the rectangle.
+    static void restoreBelowFloor(ChunkAccess chunk, int minX, int minZ,
+                                  int wx0, int wx1, int wz0, int wz1, int lowY, BlockState cap) {
+        for (int wx = Math.max(wx0, minX); wx <= Math.min(wx1, minX + 15); wx++) {
+            for (int wz = Math.max(wz0, minZ); wz <= Math.min(wz1, minZ + 15); wz++) {
+                if (lowY < UNDER_FLOOR_Y) {
+                    clearLowerColumn(chunk, minX, minZ, wx, wz, lowY, UNDER_FLOOR_Y - 1);
                 }
-                setBlockSmart(chunk, pos.set(x, BOTTOM_CAP_Y, z), cap);
-                // Lower mass for deep prefabs: walls at 1..29.
-                // Pits cut a shaft through it to the void (cutBottomShaft).
-                for (int y = BOTTOM_CAP_Y + 1; y <= UNDER_FLOOR_Y - 1; y++) {
-                    setBlockSmart(chunk, pos.set(x, y, z), wall);
-                }
-                setBlockSmart(chunk, pos.set(x, UNDER_FLOOR_Y, z), cap);
+                setLocal(chunk, minX, minZ, wx, wz, UNDER_FLOOR_Y, cap);
+            }
+        }
+    }
+
+    static void clearLowerColumn(ChunkAccess chunk, int minX, int minZ, int wx, int wz, int lowY, int highY) {
+        if (wx < minX || wx >= minX + 16 || wz < minZ || wz >= minZ + 16 || !permitsWrite(wx, wz)) return;
+        for (int y = lowY; y <= highY; y++) {
+            BlockPos pos = new BlockPos(wx, y, wz);
+            if (!chunk.getBlockState(pos).equals(Air()) || chunk.getBlockEntity(pos) != null) {
+                setBlockSmart(chunk, pos, Air());
             }
         }
     }

@@ -614,10 +614,18 @@ public final class Level0Prefabs {
      * overcap checks, and placement.
      */
     public static Vec3i rotatedSize(PrefabRooms.Prefab prefab, Rotation rotation) {
+        return rotatedSize(prefab.sizeX(), prefab.sizeY(), prefab.sizeZ(), rotation);
+    }
+
+    static Vec3i rotatedSize(Vec3i size, Rotation rotation) {
+        return rotatedSize(size.getX(), size.getY(), size.getZ(), rotation);
+    }
+
+    private static Vec3i rotatedSize(int x, int y, int z, Rotation rotation) {
         if (rotation == Rotation.CLOCKWISE_90 || rotation == Rotation.COUNTERCLOCKWISE_90) {
-            return new Vec3i(prefab.sizeZ(), prefab.sizeY(), prefab.sizeX());
+            return new Vec3i(z, y, x);
         }
-        return new Vec3i(prefab.sizeX(), prefab.sizeY(), prefab.sizeZ());
+        return new Vec3i(x, y, z);
     }
 
     private Level0Prefabs() {

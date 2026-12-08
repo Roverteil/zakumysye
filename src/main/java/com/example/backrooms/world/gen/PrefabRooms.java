@@ -30,7 +30,7 @@ public class PrefabRooms {
             new ResourceLocation(Backrooms.MOD_ID, "level0/cross_room"), 12, 5, 12,
             false, false);
     /**
-     * Pit room: floor AIR cuts through the lower mass into the void.
+     * Pit room: floor AIR opens the under-floor slab into a shaft to the void.
      */
     public static final Prefab HOLE_ROOM = new Prefab(
             new ResourceLocation(Backrooms.MOD_ID, "level0/hole_room"), 12, 5, 12,

@@ -15,6 +15,7 @@ import java.util.Objects;
 import static com.example.backrooms.world.gen.level0.Level0Constants.CAP_Y;
 import static com.example.backrooms.world.gen.level0.Level0Constants.CELL;
 import static com.example.backrooms.world.gen.level0.Level0Constants.FLOOR_Y;
+import static com.example.backrooms.world.gen.level0.Level0Constants.UNDER_FLOOR_Y;
 
 final class Level0SliceRegen {
     record Region(Rect rect, int lowY, int oldTopY, int newTopY, boolean resetRequired) {
@@ -66,10 +67,12 @@ final class Level0SliceRegen {
             var next = desired.get(key);
             if (Objects.equals(old, next)) continue;
             if (old != null && old.writes().intersects(chunk)) {
-                regions.add(new Region(old.writes().intersection(chunk), old.lowY(), old.topY(), CAP_Y, true));
+                regions.add(new Region(old.writes().intersection(chunk), Math.min(old.lowY(), UNDER_FLOOR_Y),
+                        old.topY(), CAP_Y, true));
             }
             if (next != null && next.writes().intersects(chunk)) {
-                regions.add(new Region(next.writes().intersection(chunk), next.lowY(), CAP_Y, next.topY(), true));
+                regions.add(new Region(next.writes().intersection(chunk), Math.min(next.lowY(), UNDER_FLOOR_Y),
+                        CAP_Y, next.topY(), true));
             }
         }
         return regions;

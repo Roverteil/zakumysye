@@ -42,7 +42,14 @@ public final class Level0PrefabCacheTest {
         check(shifted.stream().allMatch(i -> i.pos().getY() == 7), "originY belongs in variant key");
         var rotated = Level0PrefabPlace.blocksForPlacement(first, Rotation.CLOCKWISE_90, 31, true);
         check(rotated.stream().anyMatch(i -> i.pos().equals(new BlockPos(11, 31, 0))),
-                "rotation belongs in variant key");
+                 "rotation belongs in variant key");
+        var shafts = Level0PrefabPlace.floorOpenings(first.getSize(), rotated, 31);
+        check(shafts.contains(11, 1) && !shafts.contains(11, 0) && !shafts.contains(0, 0),
+                "Only rotated explicit AIR (not solids or missing NBT entries) cuts a shaft");
+        check(!Level0PrefabPlace.floorOpenings(first.getSize(), rotated, 30).contains(11, 1),
+                "AIR outside the NBT floor must not cut a shaft");
+        check(!Level0PrefabPlace.floorOpenings(first.getSize(), blocks(first, false), 31).contains(1, 0),
+                "Disabling airPlace must disable shafts");
         check(first.reads.get() == 3, "one read per template, rotation and origin variant");
         try {
             full.add(full.get(0));
