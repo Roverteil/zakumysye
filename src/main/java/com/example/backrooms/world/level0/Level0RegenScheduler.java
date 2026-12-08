@@ -13,13 +13,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkStatus;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
@@ -127,7 +124,7 @@ public class Level0RegenScheduler {
     /**
      * Force a cell bump ({@code /backrooms debug bump}): increment the phase,
      * set an exponential delay, recarve in place, and record the bump as usual.
-     * Skip {@code nextEligible}, visibility, and player proximity checks.
+     * Skip {@code nextEligible}, visibility, and player proximity checks, but not physical safety.
      * Spawn and write-set freeze checks still apply. Stale owner slices must
      * catch up first via the queue, with strict player protection.
      * Call on the server thread. Returns a message for chat.
@@ -158,8 +155,8 @@ public class Level0RegenScheduler {
             }
             long now = level.getGameTime();
             RandomSource delayRandom = RandomSource.create();
-            if (!Level0Instability.tryBump(level, data, seed, style, ccx, ccz, phase, now, delayRandom)) {
-                return Component.translatable("commands.backrooms.debug.bump.door_blocked", ccx, ccz);
+            if (!Level0Instability.tryBump(level, data, seed, style, ccx, ccz, phase, now, delayRandom, false)) {
+                return Component.translatable("commands.backrooms.debug.bump.write_blocked", ccx, ccz);
             }
             int newPhase = data.getPhaseOrZero(roomId);
             Level0Log.debug("regen force-bump: dim={} room={} {}->{}",
@@ -326,8 +323,7 @@ public class Level0RegenScheduler {
     /**
      * A room is visible if any ray from an observer's eye to a sample is clear
      * (MISS). Sample the center and optionally four corners inset by two blocks,
-     * at one or two heights (low and high). A BLOCK hit counts as blocked even
-     * right at the sample (e.g. a partition or decor covers it).
+     * at one or two heights (low and high). Only loaded blocks can occlude it.
      */
     private static boolean isRoomVisible(ServerLevel level, List<Player> watchers,
                                          long seed, int ccx, int ccz, int phase, LevelConfig cfg) {
@@ -355,15 +351,14 @@ public class Level0RegenScheduler {
         int lowY = Level0Constants.WALL_MIN_Y + 1;
         int highY = Level0Constants.WALL_MAX_Y;
         int levels = Math.max(1, Math.min(2, cfg.regenSightLevels));
+        var safety = new Level0RegenSafety(level, true);
         for (Player player : watchers) {
             Vec3 eye = player.getEyePosition();
             for (int[] s : samples) {
                 for (int l = 0; l < levels; l++) {
                     int y = l == 0 ? lowY : highY;
                     Vec3 end = new Vec3(s[0] + 0.5, y, s[1] + 0.5);
-                    BlockHitResult hit = level.clip(new ClipContext(eye, end,
-                            ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
-                    if (hit.getType() == HitResult.Type.MISS) {
+                    if (safety.visibleRoomSample(player, eye, end)) {
                         return true;
                     }
                 }

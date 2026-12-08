@@ -108,6 +108,7 @@ def regressionMains = [
         regenLifecycleRegression: 'com.example.backrooms.world.level0.Level0RegenLifecycleTest',
         regenLogRegression: 'com.example.backrooms.world.level0.Level0LogTest',
         regenPlayerPolicyRegression: 'com.example.backrooms.world.level0.Level0RegenPlayerPolicyTest',
+        regenSafetyRegression: 'com.example.backrooms.world.level0.Level0RegenSafetyTest',
         handlePublicationRegression: 'com.example.backrooms.world.level0.Level0HandlePublicationTest',
         catchupQueueRegression: 'com.example.backrooms.world.level0.Level0CatchupQueueTest',
         catchupProgressRegression: 'com.example.backrooms.world.level0.Level0CatchupProgressTest',

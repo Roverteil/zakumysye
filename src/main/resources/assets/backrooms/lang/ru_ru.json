@@ -71,7 +71,7 @@
   "commands.backrooms.debug.bump.spawn": "Ячейка появления [%1$s, %2$s] стабильна. Сменить её фазу нельзя.",
   "commands.backrooms.debug.bump.stale": "В ячейке [%1$s, %2$s] есть загруженные участки старой фазы. Их обновление поставлено в очередь; смена фазы отложена.",
   "commands.backrooms.debug.bump.frozen": "Ячейка [%1$s, %2$s] заморожена якорем или близостью к точке появления. Сменить её фазу нельзя.",
-  "commands.backrooms.debug.bump.door_blocked": "Фаза ячейки [%1$s, %2$s] не изменилась: соседний проём пока нельзя безопасно обновить.",
+  "commands.backrooms.debug.bump.write_blocked": "Фаза ячейки [%1$s, %2$s] не изменилась: изменения блоков пока нельзя безопасно применить.",
   "commands.backrooms.debug.bump.success": "Фаза комнаты %1$s изменена с %2$s на %3$s.",
   "commands.backrooms.debug.light": "Свет в точке [%1$s]: от блоков %2$s, от неба %3$s. Ламп поблизости: %4$s, из них горит %5$s.",
   "commands.backrooms.debug.shaft.column": "Шахта по X/Z [%1$s, %2$s], столбец от Y=%3$s до 0: %4$s",

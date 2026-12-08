@@ -54,13 +54,20 @@ public final class Level0DoorWallRepair {
 
     private static boolean matchesProfile(ChunkAccess chunk, DoorWallColumn column, BlockState wall, BlockState trim,
                                           int top) {
+        if (!Rect.chunk(chunk.getPos()).contains(column.x(), column.z())) return false;
+        return matchesProfile(column, wall, trim, top, chunk::getBlockState, pos -> chunk.getBlockEntity(pos) != null);
+    }
+
+    static boolean matchesProfile(DoorWallColumn column, BlockState wall, BlockState trim,
+                                  int top, Function<BlockPos, BlockState> states,
+                                  java.util.function.Predicate<BlockPos> hasBlockEntity) {
         int x = column.x(), z = column.z(), h = column.lowHeight();
-        if (!Rect.chunk(chunk.getPos()).contains(x, z) || h <= WALL_MIN_Y || h >= WALL_MAX_Y) return false;
+        if (h <= WALL_MIN_Y || h >= WALL_MAX_Y) return false;
         for (int y = WALL_MIN_Y; y <= WALL_MAX_Y; y++) {
             BlockPos pos = new BlockPos(x, y, z);
-            if (chunk.getBlockEntity(pos) != null) return false;
+            if (hasBlockEntity.test(pos)) return false;
             BlockState expected = y <= top ? wall : Air();
-            BlockState actual = chunk.getBlockState(pos);
+            BlockState actual = states.apply(pos);
             if (!actual.equals(expected) && !(y == WALL_MIN_Y && actual.equals(trim))) return false;
         }
         return true;
