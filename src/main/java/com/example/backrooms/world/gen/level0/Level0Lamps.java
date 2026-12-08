@@ -331,8 +331,7 @@ public final class Level0Lamps {
                 }
                 int wx = minX + x;
                 int wz = minZ + z;
-                // Upper shell lighting is NBT-only; healing uses the same check.
-                if (cfg().prefabTallShaft && isNbtLampZone(modes.shells(), wx, wz)) {
+                if (!permitsGridLamp(modes, wx, wz)) {
                     continue;
                 }
                 if (!grid.matches(x, z)) {
@@ -345,6 +344,11 @@ public final class Level0Lamps {
                 placeLamp(chunk, minX, minZ, worldSeed, wx, wz, st);
             }
         }
+    }
+
+    static boolean permitsGridLamp(ModeBoxes modes, int x, int z) {
+        return Level0BlockOps.permitsWrite(x, z)
+                && (!cfg().prefabTallShaft || !isNbtLampZone(modes.shells(), x, z));
     }
 
     /**
@@ -389,42 +393,31 @@ public final class Level0Lamps {
      * Explicit admin relamp command: restore ceilings and four lamp types to the
      * grid and decideLampState, removing extra BEs and adding missing ones.
      * Keep an existing BE on a matching block without checking its flags.
-     * May replace player-edited ceilings and lamps; skips other blocks and upper
-     * NBT shell zones. Walls should have a bare ceiling above them.
+     * May replace player-edited ceilings and lamps; skips other blocks, accepted
+     * prefab footprints and upper NBT shells. Walls should have a bare ceiling above them.
      * Call on the server thread with a LevelChunk and bound config/manifest.
      * Returns {removed, added}.
      */
     public static int[] healCeilingChunk(net.minecraft.server.level.ServerLevel level,
                                         net.minecraft.world.level.chunk.LevelChunk chunk,
                                         long worldSeed, String style,
-                                        java.util.function.Function<String, Integer> phaseForRoom) {
+                                        java.util.function.Function<String, Integer> phaseForRoom,
+                                        Level0PrefabSlices plan, ModePlans modes) {
+        return plan.call(() -> {
+            var rect = Level0PrefabSlices.Rect.chunk(chunk.getPos());
+            plan.protect(rect, plan.intersecting(rect));
+            return healPlannedCeiling(level, chunk, worldSeed, style, phaseForRoom,
+                    modes.atChunk(rect.x0(), rect.z0()));
+        });
+    }
+
+    private static int[] healPlannedCeiling(net.minecraft.server.level.ServerLevel level,
+                                           net.minecraft.world.level.chunk.LevelChunk chunk,
+                                           long worldSeed, String style,
+                                           java.util.function.Function<String, Integer> phaseForRoom,
+                                           ModeBoxes modes) {
         int minX = chunk.getPos().getMinBlockX();
         int minZ = chunk.getPos().getMinBlockZ();
-        // Same volumes as placeLamps: corridors and tall shells from 3x3 cells.
-        java.util.List<int[]> hallBoxes = new java.util.ArrayList<>();
-        java.util.List<int[]> tallShells = new java.util.ArrayList<>();
-        if (cfg().lampSpaceModes || cfg().prefabTallShaft) {
-            int cellMinX = Math.floorDiv(minX, CELL);
-            int cellMaxX = Math.floorDiv(minX + 15, CELL);
-            int cellMinZ = Math.floorDiv(minZ, CELL);
-            int cellMaxZ = Math.floorDiv(minZ + 15, CELL);
-            for (int ccx = cellMinX - 1; ccx <= cellMaxX + 1; ccx++) {
-                for (int ccz = cellMinZ - 1; ccz <= cellMaxZ + 1; ccz++) {
-                    int phase = phaseForRoom.apply(Level0Layout.roomId(ccx, ccz));
-                    if (cfg().lampSpaceModes) {
-                        int[] r = roomRectOf(worldSeed, ccx, ccz, phase);
-                        hallBoxes.addAll(hallLampBoxes(worldSeed, ccx, ccz,
-                                ccx * CELL, ccz * CELL, r[0], r[1], r[2], r[3], phaseForRoom));
-                    }
-                    if (cfg().prefabTallShaft) {
-                        int[] shell = prefabShellOf(worldSeed, ccx, ccz, phase);
-                        if (shell != null) {
-                            tallShells.add(shell);
-                        }
-                    }
-                }
-            }
-        }
         var grid = Level0LampGrid.atChunk(worldSeed, minX, minZ, cfg().lampGridJitter);
         BlockState ceiling = LevelPalettes.get(style).ceiling();
         net.minecraft.world.level.block.Block buzz = Blocks.BUZZING_LAMP.get();
@@ -438,22 +431,19 @@ public final class Level0Lamps {
             for (int z = 0; z < 16; z++) {
                 int wx = minX + x;
                 int wz = minZ + z;
+                // Generation protects accepted NBT footprints from the grid lamp pass.
+                // Skip removals and BE repairs there too, not only new lamp writes.
+                if (!permitsGridLamp(modes, wx, wz)) continue;
                 BlockState cur = level.getBlockState(pos.set(wx, CEIL_Y, wz));
                 boolean curIsLamp = cur.is(buzz) || cur.is(steady) || cur.is(trap) || cur.is(broken);
                 boolean curIsCeiling = cur.is(ceiling.getBlock());
                 if (!curIsLamp && !curIsCeiling) {
                     continue; // Leave unrelated blocks (player builds) alone.
                 }
-                // Lamps in NBT zones belong to the template, not the grid.
-                // Use the same check as placeLamps (tall shells only): generation
-                // places grid lamps in ordinary prefabs, so healing repairs those too.
-                if (isNbtLampZone(tallShells, wx, wz)) {
-                    continue;
-                }
                 boolean belowAir = level.getBlockState(pos.set(wx, WALL_MAX_Y, wz)).isAir();
                 BlockState want = null;
                 if (belowAir && grid.matches(x, z)) {
-                    want = decideLampState(worldSeed, wx, wz, phaseForRoom, hallBoxes);
+                    want = decideLampState(worldSeed, wx, wz, phaseForRoom, modes.halls());
                 }
                 if (want == null) {
                     // Expect a bare ceiling. Chunk writes do not send packets;

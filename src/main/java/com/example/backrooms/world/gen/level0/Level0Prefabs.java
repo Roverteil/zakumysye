@@ -16,7 +16,8 @@ import static com.example.backrooms.world.gen.level0.Level0Seeds.*;
 
 /**
  * Level 0 prefab planning: selection, dimensions, and footprints.
- * Guards, regen, and debug use the plan without reading NBT.
+ * Runtime geometry consults the active slice plan; seed-only helpers also
+ * support offline planning and historical slice recovery.
  */
 public final class Level0Prefabs {
     /**
@@ -553,35 +554,36 @@ public final class Level0Prefabs {
      * RNG matches carveCell.
      */
     public static String describePrefab(long worldSeed, int ccx, int ccz, int phase) {
-        if (Level0Layout.isSpawnCell(ccx, ccz)) {
-            return "-";
-        }
-        RandomSource r = RandomSource.create(mixSeed(worldSeed, ccx, ccz, phase));
-        float f = r.nextFloat();
-        java.util.Optional<PrefabRooms.Prefab> opt = resolvePrefabCell(worldSeed, ccx, ccz, phase, f);
-        if (opt.isEmpty()) {
-            return "-";
-        }
-        PrefabRooms.Prefab p = opt.get();
-        boolean b0 = r.nextBoolean();
+        var plan = Level0PrefabSlices.active(worldSeed);
+        PrefabRooms.Prefab p;
         Rotation rot;
-        String rarityToken = "";
-        if (cfg().prefabNewChance) {
-            boolean b1 = r.nextBoolean(); // Prefab branch: same b1 as carveCell.
-            rot = PrefabRooms.rotationFromBits(b0, b1);
-            rarityToken = resolvePrefabEntry(worldSeed, ccx, ccz, phase, f)
-                    .map(se -> " " + se.rarity.yamlName()).orElse("");
+        if (plan != null) {
+            var slice = plan.accepted(ccx, ccz);
+            if (slice == null) return "-";
+            p = slice.prefab();
+            rot = slice.rotation();
+            phase = slice.phase();
         } else {
-            rot = PrefabRooms.rotationLegacy(b0);
+            if (Level0Layout.isSpawnCell(ccx, ccz)) return "-";
+            RandomSource r = RandomSource.create(mixSeed(worldSeed, ccx, ccz, phase));
+            p = resolvePrefabCell(worldSeed, ccx, ccz, phase, r.nextFloat()).orElse(null);
+            if (p == null) return "-";
+            boolean b0 = r.nextBoolean();
+            rot = cfg().prefabNewChance ? PrefabRooms.rotationFromBits(b0, r.nextBoolean())
+                    : PrefabRooms.rotationLegacy(b0);
         }
         String shortId = PrefabRooms.shortId(p);
-        StringBuilder sb = new StringBuilder(shortId);
         Vec3i rotSize = rotatedSize(p, rot);
+        if (plan == null && (rotSize.getX() > cfg().prefabMaxFootprint || rotSize.getZ() > cfg().prefabMaxFootprint)) {
+            return "-";
+        }
+        StringBuilder sb = new StringBuilder(shortId);
         sb.append(' ').append(rotSize.getX()).append('x').append(rotSize.getZ());
         sb.append(" rot=").append(rotationDegrees(rot));
         sb.append(p.tall() ? " tall" : " -tall");
         sb.append(p.hole() ? " hole" : " -hole");
-        sb.append(rarityToken);
+        var listed = cfg().prefabNewChance ? com.example.backrooms.config.BackroomsConfig.currentManifest().get(shortId) : null;
+        if (listed != null) sb.append(' ').append(listed.rarity.yamlName());
         int depthHere = depthPartsOf(worldSeed, ccx, ccz, phase);
         if (depthHere > 0) {
             sb.append(" d").append(depthHere);
@@ -589,10 +591,6 @@ public final class Level0Prefabs {
         int liftHere = liftPartsOf(worldSeed, ccx, ccz, phase);
         if (liftHere != 0) {
             sb.append(" l").append(liftHere > 0 ? "+" + liftHere : String.valueOf(liftHere));
-        }
-        if (rotSize.getX() > cfg().prefabMaxFootprint || rotSize.getZ() > cfg().prefabMaxFootprint) {
-            // OVERCAP: procedural room, so return `-`; carveCell logs the warning.
-            return "-";
         }
         return sb.toString();
     }

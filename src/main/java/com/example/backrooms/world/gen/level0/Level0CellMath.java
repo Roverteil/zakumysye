@@ -170,9 +170,8 @@ public final class Level0CellMath {
      * Keep RNG consumption in sync with carveCell: selection nextFloat, then b0
      * nextBoolean every time; b1 nextBoolean only in the prefab branch with
      * cfg().prefabNewChance; then dimensions. The prefab footprint is the rotated
-     * registry size centered in the cell, without reading templates.
-     * Used by guards, debug, and neighboring connectors. A missing template can
-     * also differ from this plan: carveCell falls back to a procedural room.
+     * registry size centered in the cell. With an active slice plan, rejected
+     * prefab candidates use the same procedural fallback as carving.
      */
     public static int[] roomRectOf(long worldSeed, int ocx, int ocz, int phase) {
         int bX = ocx * CELL;

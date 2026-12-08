@@ -161,7 +161,7 @@ public class Level0Instability {
         Owner owner = new Owner(ccx, ccz);
         boolean stale = false;
         if (phase == 0) return false;
-        var transition = transition(level, data, level.getSeed(), owner, phase - 1, phase);
+        var transition = transition(level, data, level.getSeed(), owner, phase - 1);
         var bounds = transition.impact();
         for (int x = Math.floorDiv(bounds.x0(), 16); x <= Math.floorDiv(bounds.x1() - 1, 16); x++) {
             for (int z = Math.floorDiv(bounds.z0(), 16); z <= Math.floorDiv(bounds.z1() - 1, 16); z++) {
@@ -452,10 +452,11 @@ public class Level0Instability {
                 if (caughtUp && !isNewChunk && rs != null && now >= rs.nextEligible
                         // Optional legacy load bump; normally only the scheduler bumps.
                         && com.example.backrooms.config.BackroomsConfig.current().regenLoadBump
-                        && !deferStaleOwners(level, data, ccx, ccz, phase)
-                        && isFootprintFree(level, ccx, ccz, data, seed, phase)) {
-                    // Slices are current, the delay elapsed, and no player is too close.
-                    tryBump(level, data, seed, style, ccx, ccz, phase, now, delayRandom, true);
+                        && !deferStaleOwners(level, data, ccx, ccz, phase)) {
+                    var change = transition(level, data, seed, new Owner(ccx, ccz), phase);
+                    if (isFootprintFree(level, data, change, change.currentRoom(seed))) {
+                        tryBump(level, data, seed, style, change, now, delayRandom, true);
+                    }
                 }
             }
         }
@@ -469,23 +470,26 @@ public class Level0Instability {
         return id -> cache.computeIfAbsent(id, data::getPhaseOrZero);
     }
 
-    private record Transition(Level0PrefabSlices before, Level0PrefabSlices after, Function<String, Integer> oldPhases,
-                              Function<String, Integer> phases, Rect ordinary, Rect impact) {
+    record Transition(Owner target, int oldPhase, Level0PrefabSlices before, Level0PrefabSlices after,
+                      Function<String, Integer> oldPhases, Function<String, Integer> phases, Rect ordinary, Rect impact) {
         boolean changed(Rect chunk) {
             return !before.stamps(chunk).equals(after.stamps(chunk));
         }
+
+        int[] currentRoom(long seed) {
+            return before.call(() -> Level0CellMath.roomRectOf(seed, target.x(), target.z(), oldPhase));
+        }
     }
 
-    private static Transition transition(ServerLevel level, Level0SaveData data, long seed,
-                                         Owner target, int oldPhase, int newPhase) {
+    static Transition transition(ServerLevel level, Level0SaveData data, long seed, Owner target, int oldPhase) {
         var snapshot = phaseSnapshot(data);
         String id = target.id();
-        Function<String, Integer> phases = key -> id.equals(key) ? newPhase : snapshot.apply(key);
+        Function<String, Integer> phases = key -> id.equals(key) ? oldPhase + 1 : snapshot.apply(key);
         Function<String, Integer> oldPhases = key -> id.equals(key) ? oldPhase : snapshot.apply(key);
         var before = Level0ChunkGenerator.prefabPlan(level.getStructureManager(), seed, oldPhases);
         var after = Level0ChunkGenerator.prefabPlan(level.getStructureManager(), seed, phases);
         int margin = BackroomsConfig.current().regenResetMargin;
-        return new Transition(before, after, oldPhases, phases, Rect.cell(target).expanded(margin),
+        return new Transition(target, oldPhase, before, after, oldPhases, phases, Rect.cell(target).expanded(margin),
                 Level0SliceRegen.impact(target, margin, before, after));
     }
 
@@ -519,17 +523,16 @@ public class Level0Instability {
         private final Transition change;
         final Level0DependencyRegen.Planner planner;
 
-        private PendingBump(ServerLevel level, Level0SaveData data, long seed, String style,
-                            Owner target, int oldPhase) {
+        private PendingBump(ServerLevel level, Level0SaveData data, long seed, String style, Transition change) {
             this.level = level;
             resources = level.getServer().getResourceManager();
             this.data = data;
             revision = data.phaseRevision();
             config = BackroomsConfig.current();
             manifest = BackroomsConfig.currentManifest();
-            this.target = target;
-            this.oldPhase = oldPhase;
-            change = transition(level, data, seed, target, oldPhase, oldPhase + 1);
+            this.target = change.target();
+            this.oldPhase = change.oldPhase();
+            this.change = change;
             var templates = level.getStructureManager();
             var before = new Level0ChunkGenerator.DependencyRenderer(templates, seed, style, change.oldPhases(), change.before());
             var after = new Level0ChunkGenerator.DependencyRenderer(templates, seed, style, change.phases(), change.after());
@@ -548,16 +551,20 @@ public class Level0Instability {
         int oldPhase() {
             return oldPhase;
         }
+
+        Transition change() {
+            return change;
+        }
     }
 
     static PendingBump beginBump(ServerLevel level, Level0SaveData data, long seed, String style,
-                                 int ccx, int ccz, int oldPhase) {
-        return new PendingBump(level, data, seed, style, new Owner(ccx, ccz), oldPhase);
+                                  Transition change) {
+        return new PendingBump(level, data, seed, style, change);
     }
 
     static boolean tryBump(ServerLevel level, Level0SaveData data, long seed, String style,
-                           int ccx, int ccz, int oldPhase, long now, RandomSource delayRandom, boolean protectSight) {
-        var pending = beginBump(level, data, seed, style, ccx, ccz, oldPhase);
+                           Transition change, long now, RandomSource delayRandom, boolean protectSight) {
+        var pending = beginBump(level, data, seed, style, change);
         pending.planner.prepareLoadedWalls();
         if (checkBumpWalls(level, data, style, pending.change, pending.planner.walls) == null) return false;
         while (!pending.planner.complete()) pending.planner.step();
@@ -1151,25 +1158,22 @@ public class Level0Instability {
 
     /**
      * Proposed bump: anchors cover BOTH phase write-sets, but player distance
-     * stays legacy centre + current prefab, plus current roomRectOf occupancy.
+     * stays legacy centre + current accepted prefab, plus current room occupancy.
      * No distance halo around roomRect or wholeChunks: playerNear=8 must still
      * allow a room-centre distance of 9 outside the current room, subject to
      * the legacy prefab-distance check.
-     * Tradeoff: reset margins and connector/column/lamp post-passes can reach
-     * outside this player guard, as can the new phase's footprint. Unlike
-     * catch-up, this is not a guarantee of player safety over the write-set.
+     * This is a coarse gate; final safety is checked against the actual writes.
      */
-    static boolean isFootprintFree(ServerLevel level, int ccx, int ccz,
-                                    Level0SaveData data, long seed, int phase) {
-        if (isWriteSetFrozen(level, data, seed, ccx, ccz, phase)) {
+    static boolean isFootprintFree(ServerLevel level, Level0SaveData data, Transition change, int[] roomRect) {
+        if (isWriteSetFrozen(data, change)) {
             return false;
         }
         double playerNear = com.example.backrooms.config.BackroomsConfig
                 .levelForDimension(level.dimension()).regenPlayerNear;
+        int ccx = change.target().x(), ccz = change.target().z();
         int centerX = ccx * Level0Constants.CELL + Level0Constants.CELL / 2;
         int centerZ = ccz * Level0Constants.CELL + Level0Constants.CELL / 2;
-        int[] roomRect = Level0CellMath.roomRectOf(seed, ccx, ccz, phase);
-        int[] prefab = Level0Prefabs.prefabFootprintOf(seed, ccx, ccz, phase);
+        int[] prefab = footprint(change.before().accepted(ccx, ccz));
         for (Player player : level.players()) {
             if (Level0RegenPlayerPolicy.blocksProposedBump(player.getX(), player.getZ(), playerNear,
                     centerX, centerZ, roomRect, prefab)) {
@@ -1183,14 +1187,12 @@ public class Level0Instability {
      * Force-bump skips player distance but still protects anchors/spawn for
      * old AND proposed new phase. All footprint guards need dimension bindings.
      */
-    static boolean isWriteSetFrozen(ServerLevel level, Level0SaveData data,
-                                    long seed, int ccx, int ccz, int phase) {
+    static boolean isWriteSetFrozen(Level0SaveData data, Transition change) {
         int margin = BackroomsConfig.current().regenResetMargin;
+        int ccx = change.target().x(), ccz = change.target().z();
         var target = Level0RegenGeometry.resetBounds(ccx, ccz, Level0Constants.CELL, margin,
-                Level0Prefabs.prefabFootprintOf(seed, ccx, ccz, phase),
-                Level0Prefabs.prefabFootprintOf(seed, ccx, ccz, phase + 1)).wholeChunks();
+                footprint(change.before().accepted(ccx, ccz)), footprint(change.after().accepted(ccx, ccz))).wholeChunks();
         if (isWriteSetFrozen(data, target)) return true;
-        var change = transition(level, data, seed, new Owner(ccx, ccz), phase, phase + 1);
         var impact = change.impact();
         for (int x = Math.floorDiv(impact.x0(), 16); x <= Math.floorDiv(impact.x1() - 1, 16); x++) {
             for (int z = Math.floorDiv(impact.z0(), 16); z <= Math.floorDiv(impact.z1() - 1, 16); z++) {
@@ -1199,6 +1201,10 @@ public class Level0Instability {
             }
         }
         return false;
+    }
+
+    private static int[] footprint(Level0PrefabSlices.Slice slice) {
+        return slice == null ? null : slice.footprint().bounds();
     }
 
     private static boolean isWriteSetFrozen(Level0SaveData data, Level0RegenGeometry.Bounds bounds) {

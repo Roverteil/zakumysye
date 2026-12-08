@@ -1,11 +1,14 @@
 package com.example.backrooms.command;
 
+import com.example.backrooms.config.BackroomsConfig;
+import com.example.backrooms.config.PrefabRarity;
 import com.example.backrooms.world.ModDimensions;
+import com.example.backrooms.world.gen.Level0ChunkGenerator;
 import com.example.backrooms.world.gen.Level0Layout;
 import com.example.backrooms.world.gen.level0.Level0Constants;
-import com.example.backrooms.world.gen.level0.Level0PrefabPlace;
+import com.example.backrooms.world.gen.level0.Level0Debug;
+import com.example.backrooms.world.gen.level0.Level0Lamps;
 import com.example.backrooms.world.gen.level0.Level0Prefabs;
-import com.example.backrooms.world.gen.level0.Level0Seeds;
 import com.example.backrooms.world.level0.Level0Log;
 import com.example.backrooms.world.level0.Level0SaveData;
 import com.mojang.brigadier.CommandDispatcher;
@@ -233,12 +236,9 @@ public class BackroomsCommands {
                 com.example.backrooms.config.BackroomsConfig.manifestForStyle(style));
         String doors;
         try {
-            doors = com.example.backrooms.world.gen.level0.Level0Debug.describeCell(
-                    level.getSeed(), ccx, ccz, phase,
-                    id -> {
-                        Level0SaveData.RoomState s = data.peekRoom(id);
-                        return s != null ? s.phase : 0;
-                    });
+            long seed = level.getSeed();
+            var plan = Level0ChunkGenerator.prefabPlan(level.getStructureManager(), seed, data::getPhaseOrZero);
+            doors = plan.call(() -> Level0Debug.describeCell(seed, ccx, ccz, phase, data::getPhaseOrZero));
         } finally {
             com.example.backrooms.config.BackroomsConfig.unbind();
         }
@@ -412,7 +412,9 @@ public class BackroomsCommands {
                 com.example.backrooms.config.BackroomsConfig.manifestForDimension(level.dimension()));
         String prefab;
         try {
-            prefab = Level0Prefabs.describePrefab(level.getSeed(), ccx, ccz, phase);
+            long seed = level.getSeed();
+            var plan = Level0ChunkGenerator.prefabPlan(level.getStructureManager(), seed, data::getPhaseOrZero);
+            prefab = plan.call(() -> Level0Prefabs.describePrefab(seed, ccx, ccz, phase));
         } finally {
             com.example.backrooms.config.BackroomsConfig.unbind();
         }
@@ -526,10 +528,9 @@ public class BackroomsCommands {
         try {
             Level0SaveData data = Level0SaveData.get(level);
             long seed = level.getSeed();
-            java.util.function.Function<String, Integer> phases = id -> {
-                Level0SaveData.RoomState s = data.peekRoom(id);
-                return s != null ? s.phase : 0;
-            };
+            java.util.function.Function<String, Integer> phases = data::getPhaseOrZero;
+            var plan = Level0ChunkGenerator.prefabPlan(level.getStructureManager(), seed, phases);
+            var modes = new Level0Lamps.ModePlans(seed, phases);
             net.minecraft.world.level.ChunkPos cp = new net.minecraft.world.level.ChunkPos(player.blockPosition());
             int removed = 0;
             int added = 0;
@@ -541,8 +542,7 @@ public class BackroomsCommands {
                     if (!(access instanceof net.minecraft.world.level.chunk.LevelChunk chunk)) {
                         continue;
                     }
-                    int[] res = com.example.backrooms.world.gen.level0.Level0Lamps.healCeilingChunk(
-                            level, chunk, seed, style, phases);
+                    int[] res = Level0Lamps.healCeilingChunk(level, chunk, seed, style, phases, plan, modes);
                     removed += res[0];
                     added += res[1];
                     chunks++;
@@ -808,12 +808,9 @@ public class BackroomsCommands {
                 com.example.backrooms.config.BackroomsConfig.manifestForDimension(level.dimension()));
         String geom;
         try {
-            geom = com.example.backrooms.world.gen.level0.Level0Debug.describeGeom(
-                    level.getSeed(), ccx, ccz, phase,
-                    id -> {
-                        Level0SaveData.RoomState s = data.peekRoom(id);
-                        return s != null ? s.phase : 0;
-                    });
+            long seed = level.getSeed();
+            var plan = Level0ChunkGenerator.prefabPlan(level.getStructureManager(), seed, data::getPhaseOrZero);
+            geom = plan.call(() -> Level0Debug.describeGeom(seed, ccx, ccz, phase, data::getPhaseOrZero));
         } finally {
             com.example.backrooms.config.BackroomsConfig.unbind();
         }
@@ -828,8 +825,7 @@ public class BackroomsCommands {
      * Prefab equivalent of {@code /locate}. Targets are NBT basenames
      * ({@code pillar_room}) or rarity IDs ({@code f_common}). Search from the
      * player's cell using current saved phases, without creating room entries.
-     * Skip spawn, disabled or {@code f_zero} prefabs, unknown IDs, over-cap
-     * footprints, and missing templates. With {@code tp}, require a safe spot
+     * Only consider accepted prefab slices. With {@code tp}, require a safe spot
      * near the footprint center. Report the found phase: regeneration can change
      * the result, so recheck with {@code debug geom}.
      */
@@ -844,15 +840,15 @@ public class BackroomsCommands {
             return 0;
         }
         String target = StringArgumentType.getString(ctx, "target").trim().toLowerCase(java.util.Locale.ROOT);
-        com.example.backrooms.config.PrefabRarity rarity = null;
-        for (com.example.backrooms.config.PrefabRarity r : com.example.backrooms.config.PrefabRarity.values()) {
+        PrefabRarity rarity = null;
+        for (PrefabRarity r : PrefabRarity.values()) {
             if (r.yamlName().equals(target)) {
                 rarity = r;
                 break;
             }
         }
         String id = rarity != null ? null : target;
-        if (rarity == com.example.backrooms.config.PrefabRarity.F_ZERO) {
+        if (rarity == PrefabRarity.F_ZERO) {
             source.sendFailure(Component.translatable("commands.backrooms.locate.rarity_disabled", target));
             return 0;
         }
@@ -863,82 +859,20 @@ public class BackroomsCommands {
                 com.example.backrooms.config.BackroomsConfig.manifestForDimension(level.dimension()));
         try {
             BlockPos ppos = player.blockPosition();
-            int pccx = Level0Layout.cellOf(ppos.getX());
-            int pccz = Level0Layout.cellOf(ppos.getZ());
             Level0SaveData data = Level0SaveData.get(level);
-            var templates = level.getStructureManager();
-            long seed = level.getSeed();
-            double bestD2 = Double.MAX_VALUE;
-            int bestCx = 0;
-            int bestCz = 0;
-            int bestPhase = 0;
-            String bestId = null;
-            com.example.backrooms.config.PrefabRarity bestRar = null;
-            int[] bestFp = null;
-            for (int dx = -radiusCells; dx <= radiusCells; dx++) {
-                for (int dz = -radiusCells; dz <= radiusCells; dz++) {
-                    int ccx = pccx + dx;
-                    int ccz = pccz + dz;
-                    if (Level0Layout.isSpawnCell(ccx, ccz)) {
-                        continue;
-                    }
-                    Integer saved = data.peekPhase(Level0Layout.roomId(ccx, ccz));
-                    int phase = saved != null ? saved : 0;
-                    float f = Level0Seeds.firstFloatOf(seed, ccx, ccz, phase);
-                    var prefab = Level0Prefabs.resolvePrefabCell(seed, ccx, ccz, phase, f);
-                    if (prefab.isEmpty()) {
-                        continue;
-                    }
-                    var entry = Level0Prefabs.resolvePrefabEntry(seed, ccx, ccz, phase, f);
-                    String foundId;
-                    com.example.backrooms.config.PrefabRarity foundRar;
-                    if (entry.isPresent()) {
-                        foundId = entry.get().id;
-                        foundRar = entry.get().rarity;
-                    } else {
-                        // Legacy fallback has no rarity; match by ID only.
-                        foundId = com.example.backrooms.world.gen.PrefabRooms.shortId(prefab.get());
-                        foundRar = null;
-                    }
-                    if (rarity != null) {
-                        if (foundRar != rarity) {
-                            continue;
-                        }
-                    } else if (!foundId.equals(id)) {
-                        continue;
-                    }
-                    int[] fp = Level0Prefabs.prefabFootprintOf(seed, ccx, ccz, phase);
-                    if (fp == null) {
-                        continue; // Over the cap; the cell generates procedurally.
-                    }
-                    if (!Level0PrefabPlace.prefabTemplateReady(templates, prefab.get())) {
-                        continue; // Missing or incompatible template; the cell generates procedurally.
-                    }
-                    double cx = (fp[0] + fp[2]) / 2.0;
-                    double cz = (fp[1] + fp[3]) / 2.0;
-                    double ddx = cx - (ppos.getX() + 0.5);
-                    double ddz = cz - (ppos.getZ() + 0.5);
-                    double d2 = ddx * ddx + ddz * ddz;
-                    if (d2 < bestD2) {
-                        bestD2 = d2;
-                        bestCx = ccx;
-                        bestCz = ccz;
-                        bestPhase = phase;
-                        bestId = foundId;
-                        bestRar = foundRar;
-                        bestFp = fp;
-                    }
-                }
-            }
-            if (bestId == null) {
+            var plan = Level0ChunkGenerator.prefabPlan(level.getStructureManager(), level.getSeed(), data::getPhaseOrZero);
+            var manifest = BackroomsConfig.currentManifest();
+            var best = PrefabLocateSearch.nearest(plan, manifest, BackroomsConfig.current().prefabNewChance,
+                    ppos.getX(), ppos.getZ(), radiusCells, id, rarity);
+            if (best == null) {
                 Component hint = null;
                 if (id != null) {
                     var known = com.example.backrooms.world.gen.PrefabRooms.byShortId(id);
-                    var listed = com.example.backrooms.config.BackroomsConfig.currentManifest().get(id);
+                    var listed = manifest.get(id);
                     if (listed == null || known.isEmpty()) {
                         hint = Component.translatable("commands.backrooms.locate.unknown_prefab");
                     } else if (!listed.enabled
-                            || listed.rarity == com.example.backrooms.config.PrefabRarity.F_ZERO) {
+                            || listed.rarity == PrefabRarity.F_ZERO) {
                         hint = Component.translatable("commands.backrooms.locate.prefab_disabled");
                     }
                 }
@@ -948,9 +882,14 @@ public class BackroomsCommands {
                                 target, radiusCells, hint));
                 return 0;
             }
-            double cx = (bestFp[0] + bestFp[2]) / 2.0;
-            double cz = (bestFp[1] + bestFp[3]) / 2.0;
-            long dist = Math.round(Math.sqrt(bestD2));
+            var slice = best.slice();
+            var bestFp = slice.footprint();
+            double cx = (bestFp.x0() + bestFp.x1()) / 2.0;
+            double cz = (bestFp.z0() + bestFp.z1()) / 2.0;
+            long dist = Math.round(Math.sqrt(best.distanceSquared()));
+            String bestId = best.id();
+            PrefabRarity bestRar = best.rarity();
+            int bestCx = slice.owner().x(), bestCz = slice.owner().z(), bestPhase = slice.phase();
             String rar = bestRar != null ? bestRar.yamlName() : "legacy";
             String msg = "Located " + bestId + " (" + rar + "): cell=[" + bestCx + "," + bestCz + "]"
                     + " phase=" + bestPhase + " center=[" + (int) cx + ", " + (int) cz + "] ~" + dist + " blocks";

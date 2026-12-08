@@ -10,12 +10,14 @@ import com.example.backrooms.world.gen.level0.Level0PrefabSliceStamp;
 import com.example.backrooms.world.gen.level0.Level0PrefabSlices;
 import com.example.backrooms.world.gen.level0.Level0PrefabSlices.Owner;
 import com.example.backrooms.world.gen.level0.Level0PrefabSlices.Rect;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.ChunkPos;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -41,6 +43,15 @@ public final class Level0PrefabSlicesTest {
         } finally {
             BackroomsConfig.unbind();
         }
+        var noMargin = new HashMap<>(settings);
+        noMargin.put("regen", Map.of("resetMargin", 0));
+        BackroomsConfig.bind(LevelConfig.fromMap(noMargin, "level0"));
+        BackroomsConfig.bindManifest(manifest);
+        try {
+            bumpGuards();
+        } finally {
+            BackroomsConfig.unbind();
+        }
         var synthetic = Map.<String, Object>of("long_corridor",
                 Map.of("enabled", true, "rarity", "f_epic"));
         BackroomsConfig.bind(LevelConfig.fromMap(settings, "level0"));
@@ -51,6 +62,28 @@ public final class Level0PrefabSlicesTest {
             BackroomsConfig.unbind();
         }
         System.out.println("Level0PrefabSlicesTest: PASS");
+    }
+
+    private static void bumpGuards() {
+        var ready = new Level0PrefabSlices(SEED, id -> 0, prefab -> true);
+        var missing = new Level0PrefabSlices(SEED, id -> 0,
+                prefab -> !PrefabRooms.shortId(prefab).equals("long_corridor"));
+        var data = new Level0SaveData();
+        data.addAnchor(new BlockPos(247, 32, 20271), 0);
+        var withdrawn = transition(ready, missing);
+        var incoming = transition(missing, ready);
+        var absent = transition(missing, missing);
+        check(Arrays.equals(withdrawn.currentRoom(SEED), FOOTPRINT.bounds()), "Old accepted prefab lost its room");
+        check(Arrays.equals(incoming.currentRoom(SEED), new int[]{290, 20259, 306, 20278}),
+                "A rejected old prefab supplied the room bounds");
+        check(Level0Instability.isWriteSetFrozen(data, withdrawn), "Do not ignore the old accepted claim");
+        check(Level0Instability.isWriteSetFrozen(data, incoming), "Do not ignore the proposed accepted claim");
+        check(!Level0Instability.isWriteSetFrozen(data, absent), "A missing prefab expanded the anchor guard");
+    }
+
+    private static Level0Instability.Transition transition(Level0PrefabSlices before, Level0PrefabSlices after) {
+        return new Level0Instability.Transition(CORRIDOR, 0, before, after, id -> 0, id -> 0,
+                Rect.cell(CORRIDOR), Level0SliceRegen.impact(CORRIDOR, 0, before, after));
     }
 
     private static void longCorridor() {

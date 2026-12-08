@@ -4,8 +4,8 @@ import com.example.backrooms.config.BackroomsConfig;
 import com.example.backrooms.config.LevelConfig;
 import com.example.backrooms.world.ModDimensions;
 import com.example.backrooms.world.gen.Level0Layout;
-import com.example.backrooms.world.gen.level0.Level0CellMath;
 import com.example.backrooms.world.gen.level0.Level0Constants;
+import com.example.backrooms.world.gen.level0.Level0PrefabSlices.Owner;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -150,12 +150,13 @@ public class Level0RegenScheduler {
             if (Level0Instability.deferStaleOwners(level, data, ccx, ccz, phase)) {
                 return Component.translatable("commands.backrooms.debug.bump.stale", ccx, ccz);
             }
-            if (Level0Instability.isWriteSetFrozen(level, data, seed, ccx, ccz, phase)) {
+            var change = Level0Instability.transition(level, data, seed, new Owner(ccx, ccz), phase);
+            if (Level0Instability.isWriteSetFrozen(data, change)) {
                 return Component.translatable("commands.backrooms.debug.bump.frozen", ccx, ccz);
             }
             long now = level.getGameTime();
             RandomSource delayRandom = RandomSource.create();
-            if (!Level0Instability.tryBump(level, data, seed, style, ccx, ccz, phase, now, delayRandom, false)) {
+            if (!Level0Instability.tryBump(level, data, seed, style, change, now, delayRandom, false)) {
                 return Component.translatable("commands.backrooms.debug.bump.write_blocked", ccx, ccz);
             }
             int newPhase = data.getPhaseOrZero(roomId);
@@ -256,9 +257,12 @@ public class Level0RegenScheduler {
                     long key = candidate;
                     int ccx = (int) (key >> 32), ccz = (int) key;
                     int phase = data.getPhaseOrZero(Level0Layout.roomId(ccx, ccz));
-                    if (eligible(level, data, watchers, cfg, now, seed, radiusCells, ccx, ccz, phase)) {
-                        cycle.target = key;
-                        cycle.pending = Level0Instability.beginBump(level, data, seed, style, ccx, ccz, phase);
+                    if (eligibleCell(level, data, watchers, now, radiusCells, ccx, ccz, phase)) {
+                        var change = Level0Instability.transition(level, data, seed, new Owner(ccx, ccz), phase);
+                        if (eligibleRoom(level, data, watchers, cfg, seed, change)) {
+                            cycle.target = key;
+                            cycle.pending = Level0Instability.beginBump(level, data, seed, style, change);
+                        }
                     }
                 } else if (!pending.planner.complete()) {
                     pending.planner.step();
@@ -266,7 +270,8 @@ public class Level0RegenScheduler {
                     cycle.pending = null;
                     int ccx = (int) (cycle.target >> 32), ccz = (int) cycle.target;
                     int oldPhase = pending.oldPhase();
-                    if (eligible(level, data, watchers, cfg, now, seed, radiusCells, ccx, ccz, oldPhase)
+                    if (eligibleCell(level, data, watchers, now, radiusCells, ccx, ccz, oldPhase)
+                            && eligibleRoom(level, data, watchers, cfg, seed, pending.change())
                             && Level0Instability.finishBump(level, data, seed, style, pending, now, cycle.delayRandom)) {
                         cycle.bumped++;
                         String roomId = Level0Layout.roomId(ccx, ccz);
@@ -297,15 +302,19 @@ public class Level0RegenScheduler {
         return false;
     }
 
-    private static boolean eligible(ServerLevel level, Level0SaveData data, List<Player> watchers,
-                                    LevelConfig cfg, long now, long seed, int radius,
-                                    int ccx, int ccz, int phase) {
+    private static boolean eligibleCell(ServerLevel level, Level0SaveData data, List<Player> watchers,
+                                         long now, int radius, int ccx, int ccz, int phase) {
         if (Level0Layout.isSpawnCell(ccx, ccz) || !withinRadius(watchers, radius, ccx, ccz)) return false;
         if (Level0Instability.deferStaleOwners(level, data, ccx, ccz, phase)) return false;
         var state = data.peekRoom(Level0Layout.roomId(ccx, ccz));
-        if ((state != null && now < state.nextEligible) || !isCellLoaded(level, ccx, ccz)) return false;
-        return Level0Instability.isFootprintFree(level, ccx, ccz, data, seed, phase)
-                && !isRoomVisible(level, watchers, seed, ccx, ccz, phase, cfg);
+        return (state == null || now >= state.nextEligible) && isCellLoaded(level, ccx, ccz);
+    }
+
+    private static boolean eligibleRoom(ServerLevel level, Level0SaveData data, List<Player> watchers,
+                                         LevelConfig cfg, long seed, Level0Instability.Transition change) {
+        int[] room = change.currentRoom(seed);
+        return Level0Instability.isFootprintFree(level, data, change, room)
+                && !isRoomVisible(level, watchers, room, cfg);
     }
 
     /** At least one chunk in the cell is a loaded LevelChunk; otherwise there is nothing to recarve. */
@@ -325,9 +334,7 @@ public class Level0RegenScheduler {
      * (MISS). Sample the center and optionally four corners inset by two blocks,
      * at one or two heights (low and high). Only loaded blocks can occlude it.
      */
-    private static boolean isRoomVisible(ServerLevel level, List<Player> watchers,
-                                         long seed, int ccx, int ccz, int phase, LevelConfig cfg) {
-        int[] r = Level0CellMath.roomRectOf(seed, ccx, ccz, phase);
+    private static boolean isRoomVisible(ServerLevel level, List<Player> watchers, int[] r, LevelConfig cfg) {
         List<int[]> samples = new ArrayList<>(5);
         int cx = (r[0] + r[2]) / 2;
         int cz = (r[1] + r[3]) / 2;

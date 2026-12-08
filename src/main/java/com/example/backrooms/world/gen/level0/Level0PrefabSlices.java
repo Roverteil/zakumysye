@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 import static com.example.backrooms.world.gen.level0.Level0Constants.CELL;
 import static com.example.backrooms.world.gen.level0.Level0Constants.SPAWN_STABLE_CELLS;
@@ -107,12 +108,20 @@ public final class Level0PrefabSlices {
     }
 
     public void run(Runnable task) {
+        call(() -> {
+            task.run();
+            return null;
+        });
+    }
+
+    public <T> T call(Supplier<T> task) {
         Level0PrefabSlices previous = ACTIVE.get();
+        if (previous == this) return task.get();
         maskedChunk = null;
         connector = null;
         ACTIVE.set(this);
         try {
-            task.run();
+            return task.get();
         } finally {
             if (previous == null) {
                 ACTIVE.remove();
