@@ -48,10 +48,35 @@ public final class Level0DoorWallRepairTest {
             runFixture();
             staleWallWithShiftedSupport();
             stampedFullWallCanBeLowered();
+            preparedDoorEvidenceMatchesStandalone();
         } finally {
             BackroomsConfig.unbind();
         }
         System.out.println("Level0DoorWallRepairTest: PASS");
+    }
+
+    private static void preparedDoorEvidenceMatchesStandalone() {
+        long seed = -5708667380350497978L;
+        var known = Map.of("c_-3_4", 1, "c_-2_4", 1);
+        for (int bump = 0; bump <= 2; bump++) {
+            int phase = bump;
+            Function<String, Integer> phases = id -> switch (id) {
+                case "c_-3_6" -> phase >= 1 ? 1 : 0;
+                case "c_-3_5" -> phase >= 2 ? 1 : 0;
+                default -> known.getOrDefault(id, 0);
+            };
+            var planner = new Level0ChunkGenerator.DependencyRenderer(null, seed, "level0", phases,
+                    new Level0PrefabSlices(seed, phases, prefab -> false));
+            var independent = new Level0PrefabSlices(seed, phases, prefab -> false);
+            for (int x = -7; x <= 2; x++) {
+                for (int z = 7; z <= 15; z++) {
+                    var rect = Rect.chunk(new ChunkPos(x, z));
+                    var combined = planner.doorWalls(planner.prepare(rect));
+                    var standalone = Level0ChunkGenerator.doorWallPlan(null, seed, phases, independent, rect);
+                    check(combined.equals(standalone), "Combined planner changed door heights or evidence at " + rect);
+                }
+            }
+        }
     }
 
     private static void runFixture() {

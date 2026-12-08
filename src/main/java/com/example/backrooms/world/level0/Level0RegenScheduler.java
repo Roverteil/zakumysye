@@ -27,10 +27,8 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * Periodically bumps the phase of rooms out of players' sight.
@@ -50,17 +48,59 @@ import java.util.Set;
  * A pristine cell (phase 0, no record) is due immediately: the scheduler, not
  * {@code handleLoad}, handles its first bump.</p>
  *
- * <p>Skip the tick when no observers are present. Spectators do not count, so
- * an AFK spectator cannot attract or block regeneration. Cells with no loaded
+ * <p>Skip the tick when no observers are present. Spectators are not observers
+ * and do not supply candidate centers. Cells with no loaded
  * chunks are skipped without raycasting; they catch up on load.</p>
+ *
+ * <p>Automatic planning may span ticks. Each tick shares a planning budget across
+ * dimensions. The scheduler checks live eligibility again before a single commit.</p>
  *
  * <p>To restore legacy load-time bumps, set {@code regen.scheduler=false} and
  * {@code regen.loadBump=true}. Scheduling runs on the server thread
  * ({@code ServerTick}) and needs no additional synchronization.</p>
  */
 public class Level0RegenScheduler {
+    static final int PLANNING_STEPS_PER_TICK = 48;
+    static final long PLANNING_NANOS_PER_TICK = 4_000_000;
+
     /** Last cycle's server tick per dimension; the first cycle is due immediately. */
     private final Map<ResourceKey<Level>, Long> lastRun = new HashMap<>();
+    private final Map<ResourceKey<Level>, Cycle> cycles = new HashMap<>();
+    private int firstDimension;
+
+    private static final class Cycle {
+        final ServerLevel level;
+        final Level0RegenCandidates candidates = new Level0RegenCandidates();
+        final RandomSource delayRandom = RandomSource.create();
+        int bumped;
+        long target;
+        Level0Instability.PendingBump pending;
+
+        Cycle(ServerLevel level, List<Player> watchers, int radius) {
+            this.level = level;
+            for (Player p : watchers) {
+                candidates.addAround(playerCell(p.getBlockX()), playerCell(p.getBlockZ()), radius);
+            }
+        }
+    }
+
+    static final class PlanningBudget {
+        private final long start;
+        private int steps;
+
+        PlanningBudget(long start) {
+            this.start = start;
+        }
+
+        boolean take(long now) {
+            // Let one step make progress even if tick setup used the time budget.
+            if (steps >= PLANNING_STEPS_PER_TICK || (steps > 0 && now - start >= PLANNING_NANOS_PER_TICK)) {
+                return false;
+            }
+            steps++;
+            return true;
+        }
+    }
 
     /**
      * Ring buffer of the last 16 bumps ({@code dim cell=[x,z] old->new t=...}).
@@ -134,6 +174,8 @@ public class Level0RegenScheduler {
     @SubscribeEvent
     public void onServerStopped(ServerStoppedEvent event) {
         lastRun.clear();
+        cycles.clear();
+        firstDimension = 0;
         synchronized (Level0RegenScheduler.class) {
             RECENT_BUMPS.clear();
         }
@@ -149,25 +191,30 @@ public class Level0RegenScheduler {
             return;
         }
         if (!BackroomsConfig.isModEnabled()) {
+            cycles.clear();
             return;
         }
         long tick = server.getTickCount();
-        for (ResourceKey<Level> dim : ModDimensions.ALIASES.values()) {
-            runDimension(server, dim, tick);
+        var dims = List.copyOf(ModDimensions.ALIASES.values());
+        var budget = new PlanningBudget(System.nanoTime());
+        int start = firstDimension;
+        firstDimension = (firstDimension + 1) % dims.size();
+        for (int i = 0; i < dims.size(); i++) {
+            if (runDimension(server, dims.get((start + i) % dims.size()), tick, budget)) break;
         }
     }
 
-    private void runDimension(MinecraftServer server, ResourceKey<Level> dim, long tick) {
+    private boolean runDimension(MinecraftServer server, ResourceKey<Level> dim, long tick, PlanningBudget budget) {
         ServerLevel level = server.getLevel(dim);
-        if (level == null) {
-            return;
-        }
-        if (ModDimensions.styleFor(level.dimension()) == null) {
-            return; // not a managed dimension
+        String style = ModDimensions.styleFor(dim);
+        if (level == null || style == null) {
+            cycles.remove(dim);
+            return false;
         }
         LevelConfig cfg = BackroomsConfig.levelForDimension(level.dimension());
         if (!cfg.regenScheduler) {
-            return;
+            cycles.remove(dim);
+            return false;
         }
         List<Player> watchers = new ArrayList<>();
         for (Player p : level.players()) {
@@ -176,85 +223,92 @@ public class Level0RegenScheduler {
             }
         }
         if (watchers.isEmpty()) {
-            return; // leave lastRun unchanged so a cycle can run soon after a player enters
+            cycles.remove(dim);
+            return false;
         }
-        long last = lastRun.getOrDefault(dim, tick - cfg.regenIntervalTicks);
-        if (tick - last < cfg.regenIntervalTicks) {
-            return;
+        int radiusCells = (cfg.regenRadiusChunks * 16 + Level0Constants.CELL - 1) / Level0Constants.CELL;
+        var cycle = cycles.get(dim);
+        if (cycle == null || cycle.level != level) {
+            long last = lastRun.getOrDefault(dim, tick - cfg.regenIntervalTicks);
+            if (cycle == null && tick - last < cfg.regenIntervalTicks) return false;
+            lastRun.put(dim, tick);
+            cycle = new Cycle(level, watchers, radiusCells);
+            cycles.put(dim, cycle);
         }
-        lastRun.put(dim, tick);
 
         Level0SaveData data = Level0SaveData.get(level);
         long now = level.getGameTime();
         long seed = level.getSeed();
-        String style = ModDimensions.styleFor(level.dimension());
-        RandomSource delayRandom = RandomSource.create();
-
-        // Bind the config so roomRectOf and prefabFootprintOf do not fall back
-        // to defaults. handleLoad and resetAndRecarve need the same binding.
         BackroomsConfig.bind(cfg);
         BackroomsConfig.bindManifest(BackroomsConfig.manifestForDimension(level.dimension()));
         try {
-            int radiusCells = (cfg.regenRadiusChunks * 16 + Level0Constants.CELL - 1)
-                    / Level0Constants.CELL;
-            Set<Long> ordered = new LinkedHashSet<>();
-            for (Player p : watchers) {
-                int pcx = Math.floorDiv(p.getBlockX(), Level0Constants.CELL);
-                int pcz = Math.floorDiv(p.getBlockZ(), Level0Constants.CELL);
-                Level0RegenCandidates.addAround(ordered, pcx, pcz, radiusCells);
+            if (cycle.pending != null) {
+                int ccx = (int) (cycle.target >> 32), ccz = (int) cycle.target;
+                if (!cycle.pending.isCurrent(data) || !withinRadius(watchers, radiusCells, ccx, ccz)
+                        || !isCellLoaded(level, ccx, ccz)) {
+                    cycle.pending = null;
+                }
             }
-
-            int scanned = 0;
-            int bumped = 0;
-            for (long key : ordered) {
-                if (bumped >= cfg.regenMaxRoomsPerCycle) {
-                    break; // cycle budget exhausted; leave the rest for the next cycle
+            while (cycle.bumped < cfg.regenMaxRoomsPerCycle) {
+                var pending = cycle.pending;
+                if (pending == null && !cycle.candidates.hasNext()) break;
+                if (!budget.take(System.nanoTime())) return false;
+                if (pending == null) {
+                    Long candidate = cycle.candidates.next();
+                    if (candidate == null) continue;
+                    long key = candidate;
+                    int ccx = (int) (key >> 32), ccz = (int) key;
+                    int phase = data.getPhaseOrZero(Level0Layout.roomId(ccx, ccz));
+                    if (eligible(level, data, watchers, cfg, now, seed, radiusCells, ccx, ccz, phase)) {
+                        cycle.target = key;
+                        cycle.pending = Level0Instability.beginBump(level, data, seed, style, ccx, ccz, phase);
+                    }
+                } else if (!pending.planner.complete()) {
+                    pending.planner.step();
+                } else {
+                    cycle.pending = null;
+                    int ccx = (int) (cycle.target >> 32), ccz = (int) cycle.target;
+                    int oldPhase = pending.oldPhase();
+                    if (eligible(level, data, watchers, cfg, now, seed, radiusCells, ccx, ccz, oldPhase)
+                            && Level0Instability.finishBump(level, data, seed, style, pending, now, cycle.delayRandom)) {
+                        cycle.bumped++;
+                        String roomId = Level0Layout.roomId(ccx, ccz);
+                        int newPhase = data.getPhaseOrZero(roomId);
+                        Level0Log.debug("regen bump: dim={} room={} {}->{}", dim.location(), roomId, oldPhase, newPhase);
+                        recordBump(dim, ccx, ccz, oldPhase, newPhase, now);
+                        if (cycle.bumped >= cfg.regenMaxRoomsPerCycle) cycles.remove(dim);
+                        return true;
+                    }
                 }
-                int ccx = (int) (key >> 32);
-                int ccz = (int) key;
-                if (Level0Layout.isSpawnCell(ccx, ccz)) {
-                    continue; // spawn is always stable
-                }
-                String roomId = Level0Layout.roomId(ccx, ccz);
-                Level0SaveData.RoomState rs = data.peekRoom(roomId); // read-only; does not grow the save
-                int phase = rs != null ? rs.phase : 0;
-                // Repair stale loaded owners before considering any new phase,
-                // even while nextEligible is in the future. Retry has its own
-                // bounded budget and strict player/anchor guards.
-                if (Level0Instability.deferStaleOwners(level, data, ccx, ccz, phase)) {
-                    continue;
-                }
-                if (rs != null && now < rs.nextEligible) {
-                    continue; // exponential delay from regen.lambda has not elapsed
-                }
-                if (!isCellLoaded(level, ccx, ccz)) {
-                    continue; // nothing to recarve now; unloaded slices catch up on load
-                }
-                scanned++;
-                if (!Level0Instability.isFootprintFree(level, ccx, ccz, data, seed, phase)) {
-                    continue; // anchor or spawn protection, or a player too close
-                }
-                if (isRoomVisible(level, watchers, seed, ccx, ccz, phase, cfg)) {
-                    continue; // at least one observer has a clear line of sight
-                }
-                int oldPhase = phase;
-                if (!Level0Instability.tryBump(level, data, seed, style, ccx, ccz, oldPhase, now, delayRandom)) {
-                    continue;
-                }
-                int newPhase = data.getPhaseOrZero(roomId);
-                bumped++;
-                // Enable debugLogging for per-bump diagnostics.
-                Level0Log.debug("regen bump: dim={} room={} {}->{}",
-                        dim.location(), roomId, oldPhase, newPhase);
-                recordBump(dim, ccx, ccz, oldPhase, newPhase, now);
             }
-            if (scanned > 0 || bumped > 0) {
-                Level0Log.debug("regen scheduler: dim={} candidates={} scanned={} bumped={}",
-                        dim.location(), ordered.size(), scanned, bumped);
-            }
+            cycles.remove(dim);
+            return false;
         } finally {
             BackroomsConfig.unbind();
         }
+    }
+
+    private static int playerCell(int block) {
+        return Math.floorDiv(block, Level0Constants.CELL);
+    }
+
+    private static boolean withinRadius(List<Player> watchers, int radius, int ccx, int ccz) {
+        for (Player p : watchers) {
+            if (Math.abs(ccx - playerCell(p.getBlockX())) <= radius
+                    && Math.abs(ccz - playerCell(p.getBlockZ())) <= radius) return true;
+        }
+        return false;
+    }
+
+    private static boolean eligible(ServerLevel level, Level0SaveData data, List<Player> watchers,
+                                    LevelConfig cfg, long now, long seed, int radius,
+                                    int ccx, int ccz, int phase) {
+        if (Level0Layout.isSpawnCell(ccx, ccz) || !withinRadius(watchers, radius, ccx, ccz)) return false;
+        if (Level0Instability.deferStaleOwners(level, data, ccx, ccz, phase)) return false;
+        var state = data.peekRoom(Level0Layout.roomId(ccx, ccz));
+        if ((state != null && now < state.nextEligible) || !isCellLoaded(level, ccx, ccz)) return false;
+        return Level0Instability.isFootprintFree(level, ccx, ccz, data, seed, phase)
+                && !isRoomVisible(level, watchers, seed, ccx, ccz, phase, cfg);
     }
 
     /** At least one chunk in the cell is a loaded LevelChunk; otherwise there is nothing to recarve. */

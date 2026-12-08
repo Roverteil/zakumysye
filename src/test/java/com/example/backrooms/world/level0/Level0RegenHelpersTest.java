@@ -17,7 +17,8 @@ public final class Level0RegenHelpersTest {
     private static void candidates() {
         for (int radius = 0; radius <= 32; radius++) {
             Set<Long> expected = new LinkedHashSet<>();
-            Set<Long> actual = new LinkedHashSet<>();
+            List<Long> actual = new ArrayList<>();
+            var candidates = new Level0RegenCandidates();
             for (int[] p : new int[][]{{0, 0}, {-7, 9}, {0, 0}, {3, -2}}) {
                 for (int r = 0; r <= radius; r++) {
                     for (int dx = -r; dx <= r; dx++) {
@@ -28,9 +29,16 @@ public final class Level0RegenHelpersTest {
                         }
                     }
                 }
-                Level0RegenCandidates.addAround(actual, p[0], p[1], radius);
+                candidates.addAround(p[0], p[1], radius);
             }
-            check(new ArrayList<>(expected).equals(new ArrayList<>(actual)),
+            int steps = 0;
+            while (candidates.hasNext()) {
+                Long key = candidates.next();
+                if (key != null) actual.add(key);
+                steps++;
+            }
+            check(steps == 4 * (2 * radius + 1) * (2 * radius + 1), "each raw candidate must cost one step");
+            check(new ArrayList<>(expected).equals(actual),
                     "candidate order/dedup changed at radius=" + radius);
         }
     }

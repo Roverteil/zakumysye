@@ -8,6 +8,7 @@ import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.biome.*;
@@ -63,6 +64,28 @@ public final class Level0DependencyPatchTest {
         assert data.getDependencyChanges(id).equals(Map.of(key, new Change(b, c)));
         data.completeDependencyChanges(id, List.of(key));
         assert data.getDependencyChanges(id).isEmpty();
+        schedulerBudgetAndRevision();
         System.out.println("Level 0 dependency journal regression passed");
+    }
+
+    private static void schedulerBudgetAndRevision() {
+        long start = 1_000_000_000;
+        var budget = new Level0RegenScheduler.PlanningBudget(start);
+        for (int i = 0; i < Level0RegenScheduler.PLANNING_STEPS_PER_TICK; i++) {
+            assert budget.take(start + 1);
+        }
+        assert !budget.take(start + 1) : "Too many planning steps in one tick";
+        budget = new Level0RegenScheduler.PlanningBudget(start);
+        assert budget.take(start + Level0RegenScheduler.PLANNING_NANOS_PER_TICK) : "A slow tick starved the planner";
+        assert !budget.take(start + Level0RegenScheduler.PLANNING_NANOS_PER_TICK) : "Time budget was ignored";
+
+        var data = new Level0SaveData();
+        long before = data.phaseRevision();
+        data.mergeDependencyChanges(0, Map.of(0, new Change(Blocks.AIR.defaultBlockState(),
+                Blocks.STONE.defaultBlockState())));
+        assert data.phaseRevision() == before : "Journal writes must not invalidate phase plans";
+        data.bumpRoom("c_-3_6", 0, RandomSource.create(1L));
+        assert data.phaseRevision() == before + 1 && data.getPhaseOrZero("c_-3_6") == 1
+                : "A bump did not invalidate pending phase plans";
     }
 }

@@ -451,10 +451,17 @@ public class Level0SaveData extends SavedData {
         RoomState rs = rooms.get(roomId);
         return rs != null ? rs.phase : 0;
     }
+    private long phaseRevision; // Runtime only; invalidates unfinished plans that read phases lazily.
+
+    synchronized long phaseRevision() {
+        return phaseRevision;
+    }
+
     public synchronized void bumpRoom(String roomId, long now, RandomSource random) {
         RoomState rs = rooms.get(roomId);
         int phase = rs == null ? 0 : rs.phase;
         rooms.put(roomId, new RoomState(phase + 1, now + randomDelay(random)));
+        phaseRevision++;
         setDirty();
     }
 

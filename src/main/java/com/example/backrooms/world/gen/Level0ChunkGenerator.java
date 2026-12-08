@@ -202,6 +202,14 @@ public class Level0ChunkGenerator extends ChunkGenerator {
             plan.run(() -> carvePlanned(scratch, templates, seed, style, phases, plan, backed, input));
             return backed;
         }
+
+        public DoorWallPlan doorWalls(RenderInputs input) {
+            if (input.backing == null) return EMPTY_DOOR_WALL_PLAN;
+            DoorWallPlan[] result = {EMPTY_DOOR_WALL_PLAN};
+            plan.run(() -> result[0] = collectDoorWallPlan(seed, phases, input.rect,
+                    input.connectors, input.slices, input.backing, true));
+            return result[0];
+        }
     }
 
     public record RenderInputs(Rect rect, Owner owner, int phase, boolean ownerHasPrefab,
