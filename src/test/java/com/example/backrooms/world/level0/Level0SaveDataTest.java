@@ -29,10 +29,14 @@ public final class Level0SaveDataTest {
 
     private static void anchors() {
         Level0SaveData data = new Level0SaveData();
+        check(data.isChunkAnchored(ChunkPos.asLong(0, 0))
+                && !data.isChunkCoveredByRealityAnchor(ChunkPos.asLong(0, 0)), "stable spawn is not a real anchor");
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(1600, 31, -1600);
         data.addAnchor(pos, 100);
         check(data.isDirty(), "new anchor dirty");
         check(data.isChunkAnchored(ChunkPos.asLong(102, -98)), "clamped R2");
+        check(data.isChunkCoveredByRealityAnchor(ChunkPos.asLong(102, -98))
+                && !data.isChunkCoveredByRealityAnchor(ChunkPos.asLong(103, -98)), "bed spawn anchor boundary");
         data.setDirty(false);
         for (int i = 0; i < 100; i++) data.addAnchor(pos, 3);
         check(!data.isDirty() && data.anchorEntries().size() == 1, "duplicate anchor must be a no-op");
@@ -45,6 +49,7 @@ public final class Level0SaveDataTest {
         check(!data.isDirty(), "absent removal dirty");
         data.removeAnchor(new BlockPos.MutableBlockPos(1600, 31, -1600));
         check(data.isDirty() && !data.hasAnchors(), "mutable lookup removal");
+        check(!data.isChunkCoveredByRealityAnchor(ChunkPos.asLong(100, -100)), "removed anchor must not allow bed spawn");
         data.setDirty(false);
         data.removeAnchor(new BlockPos(1600, 31, -1600));
         check(!data.isDirty(), "duplicate removal dirty");

@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "minVersion": "0.8.5",
+  "package": "com.example.backrooms.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "backrooms.refmap.json",
+  "mixins": [
+    "ServerLevelSleepMixin",
+    "ServerPlayerSleepMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

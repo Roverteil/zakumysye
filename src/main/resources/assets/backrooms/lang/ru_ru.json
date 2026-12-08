@@ -39,6 +39,7 @@
 
   "pack.backrooms.description": "Ресурсы Закулисья",
   "subtitles.backrooms.buzzing_lamp_ambient": "Лампа зловеще гудит",
+  "sleep.backrooms.no_safe_respawn": "Вы не чувствуете себя в безопасности здесь. Точка возрождения не установлена.",
 
   "commands.backrooms.not_backrooms_dimension": "Это не измерение Закулисья: %s",
   "commands.backrooms.destination_out_of_bounds": "Точка назначения находится за пределами допустимой высоты, границ мира или барьера.",

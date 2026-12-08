@@ -627,6 +627,15 @@ public class Level0SaveData extends SavedData {
         if (cx >= -2 && cx <= 3 && cz >= -2 && cz <= 3) {
             return true;
         }
+        return isCoveredByAnchor(cx, cz);
+    }
+
+    /** Real anchor coverage only; the stable spawn area does not count. */
+    public synchronized boolean isChunkCoveredByRealityAnchor(long chunkLong) {
+        return isCoveredByAnchor(ChunkPos.getX(chunkLong), ChunkPos.getZ(chunkLong));
+    }
+
+    private boolean isCoveredByAnchor(int cx, int cz) {
         for (Map.Entry<BlockPos, Integer> e : anchors.entrySet()) {
             int acx = e.getKey().getX() >> 4;
             int acz = e.getKey().getZ() >> 4;

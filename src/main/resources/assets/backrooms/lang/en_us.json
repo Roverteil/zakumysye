@@ -39,6 +39,7 @@
 
   "pack.backrooms.description": "Backrooms resources",
   "subtitles.backrooms.buzzing_lamp_ambient": "Lamp hums ominously",
+  "sleep.backrooms.no_safe_respawn": "You don't feel safe here. Respawn point not set.",
 
   "commands.backrooms.not_backrooms_dimension": "Not a Backrooms dimension: %s",
   "commands.backrooms.destination_out_of_bounds": "The destination is outside the target dimension's height limits, world bounds, or world border.",

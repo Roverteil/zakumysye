@@ -4,6 +4,7 @@ import com.example.backrooms.block.Blocks;
 import com.example.backrooms.block.entity.ModBlockEntities;
 import com.example.backrooms.item.Items;
 import com.example.backrooms.command.BackroomsCommands;
+import com.example.backrooms.world.BackroomsBeds;
 import com.example.backrooms.world.gen.ModChunkGenerators;
 import com.example.backrooms.world.level0.Level0Instability;
 import com.example.backrooms.world.level0.Level0RegenScheduler;
@@ -36,6 +37,7 @@ public class Backrooms
 
         // Methods annotated with @SubscribeEvent listen on the game event bus.
         MinecraftForge.EVENT_BUS.register(this);
+        MinecraftForge.EVENT_BUS.register(new BackroomsBeds());
         MinecraftForge.EVENT_BUS.register(new Level0Instability());
         MinecraftForge.EVENT_BUS.register(new Level0RegenScheduler());
         MinecraftForge.EVENT_BUS.register(new Level0SeclusionService()); // Controlled by seclusion.enabled.
