@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_yellow_slimeball": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": { "items": [{ "items": ["backrooms:slime_ball_yellow"] }] }
+    }
+  },
+  "requirements": [["has_yellow_slimeball"]],
+  "rewards": { "recipes": ["backrooms:slime_block_yellow"] },
+  "sends_telemetry_event": false
+}

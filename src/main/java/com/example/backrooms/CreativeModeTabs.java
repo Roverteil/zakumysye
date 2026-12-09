@@ -36,6 +36,7 @@ public class CreativeModeTabs {
                         output.accept(Blocks.REALITY_ANCHOR.get());
                         output.accept(Blocks.DEACTIVATED_REALITY_ANCHOR.get());
                         output.accept(Blocks.REALITY_FAILURE_1.get());
+                        output.accept(Blocks.SLIME_BLOCK_YELLOW.get());
                     })
                     .build());
 
@@ -47,6 +48,7 @@ public class CreativeModeTabs {
                     .displayItems((params, output) -> {
                         output.accept(Items.OLD_PLANKS.get());
                         output.accept(Items.RUST_METAL_SCRAP.get());
+                        output.accept(Items.SLIME_BALL_YELLOW.get());
                     })
                     .build());
 

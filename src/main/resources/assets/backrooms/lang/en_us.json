@@ -1,6 +1,8 @@
 {
   "entity.backrooms.yellow_slime": "Yellow Slime",
   "item.backrooms.yellow_slime_spawn_egg": "Yellow Slime Spawn Egg",
+  "item.backrooms.slime_ball_yellow": "Yellow Slimeball",
+  "block.backrooms.slime_block_yellow": "Yellow Slime Block",
   "item.backrooms.old_planks": "Old planks",
   "item.backrooms.rust_metal_scrap": "Rust metal scrap",
 

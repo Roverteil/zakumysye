@@ -1,6 +1,8 @@
 {
   "entity.backrooms.yellow_slime": "Жёлтый слизень",
   "item.backrooms.yellow_slime_spawn_egg": "Яйцо призыва жёлтого слизня",
+  "item.backrooms.slime_ball_yellow": "Жёлтый сгусток слизи",
+  "block.backrooms.slime_block_yellow": "Жёлтый слизневый блок",
   "item.backrooms.old_planks": "Старые доски",
   "item.backrooms.rust_metal_scrap": "Ржавый металлолом",
 

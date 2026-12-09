@@ -50,6 +50,9 @@ public class Blocks {
                     .mapColor(MapColor.STONE)
                     .strength(1.5f, 6.0f))); // strength(hardness, resistance)
 
+    public static final RegistryObject<Block> SLIME_BLOCK_YELLOW = registerBlock("slime_block_yellow",
+            YellowSlimeBlock::new);
+
     // --- Colored carpets ---
     private static final List<RegistryObject<Block>> WET_CARPETS_MUTABLE = new ArrayList<>();
     /** All 16 carpets in DyeColor order, used by the creative tab. */

@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "conditions": [
+        { "condition": "minecraft:survives_explosion" }
+      ],
+      "entries": [
+        { "type": "minecraft:item", "name": "backrooms:slime_block_yellow" }
+      ]
+    }
+  ],
+  "random_sequence": "backrooms:blocks/slime_block_yellow"
+}

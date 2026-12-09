@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "key": {
+    "#": { "item": "backrooms:slime_ball_yellow" }
+  },
+  "pattern": ["###", "###", "###"],
+  "result": { "item": "backrooms:slime_block_yellow" }
+}
