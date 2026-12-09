@@ -6,7 +6,8 @@
   "refmap": "backrooms.refmap.json",
   "mixins": [
     "ServerLevelSleepMixin",
-    "ServerPlayerSleepMixin"
+    "ServerPlayerSleepMixin",
+    "SlimeSplitMixin"
   ],
   "injectors": {
     "defaultRequire": 1

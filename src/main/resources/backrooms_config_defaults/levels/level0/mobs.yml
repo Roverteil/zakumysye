@@ -1,2 +1,6 @@
 # Backrooms Level 0 mob settings.
-# Placeholder until mobs are added.
+yellowSlime:
+  # Chance per valid natural spawn attempt (0..1): 0 disables, 0.01 is 1 in 100.
+  spawnChance: 0.01
+  # Optional loot: replaces the table from backrooms/mobs.yml for this dimension.
+  # Omit it to use the global table; add an empty loot: to give no item here.

@@ -24,7 +24,9 @@
     [], [], [], [], [], [], [], [], [], []
   ],
   "spawners": {
-    "monster": [],
+    "monster": [
+      { "type": "backrooms:yellow_slime", "weight": 4, "minCount": 1, "maxCount": 1 }
+    ],
     "creature": [],
     "ambient": [],
     "axolotls": [],

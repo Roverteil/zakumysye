@@ -5,6 +5,7 @@ import com.example.backrooms.block.entity.LampBlockEntity;
 import com.example.backrooms.block.entity.RealityAnchorBlockEntity;
 import com.example.backrooms.config.BackroomsConfig;
 import com.example.backrooms.config.LevelConfig;
+import com.example.backrooms.entity.YellowSlime;
 import com.example.backrooms.world.ModDimensions;
 import com.example.backrooms.world.gen.Level0ChunkGenerator;
 import com.example.backrooms.world.gen.Level0ChunkGenerator.DoorWallColumn;
@@ -35,6 +36,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkStatus;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.AABB;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.event.level.ChunkEvent;
@@ -342,8 +344,13 @@ public class Level0Instability {
                 cache.blockChanged(pos);
                 light.checkBlock(pos);
             };
-            if (edit.full()) Level0DoorWallRepair.restore(chunk, column, wall, changed);
-            else Level0DoorWallRepair.lower(chunk, column, changed);
+            if (edit.full()) {
+                discardSlimes(level, new AABB(column.x(), column.lowHeight() + 1, column.z(),
+                        column.x() + 1, Level0Constants.WALL_MAX_Y + 1, column.z() + 1));
+                Level0DoorWallRepair.restore(chunk, column, wall, changed);
+            } else {
+                Level0DoorWallRepair.lower(chunk, column, changed);
+            }
             data.replaceBackedDoorWalls(cl, old -> old.x() == column.x() && old.z() == column.z(),
                     edit.full() ? List.of(column) : List.of());
             chunk.setUnsaved(true);
@@ -764,6 +771,9 @@ public class Level0Instability {
             if (chunk.getBlockState(pos).equals(change.before())
                     && savedSlices.stream().noneMatch(slice -> slice.writes().contains(pos.getX(), pos.getZ()))
                     && (chunk.getBlockEntity(pos) == null || chunk.getBlockEntity(pos) instanceof LampBlockEntity)) {
+                if (!change.after().getCollisionShape(level, pos).isEmpty()) {
+                    discardSlimes(level, new AABB(pos));
+                }
                 com.example.backrooms.world.gen.level0.Level0Lamps.writeLampState(chunk,
                         cp.getMinBlockX(), cp.getMinBlockZ(), level.getSeed(),
                         pos.getX(), pos.getY(), pos.getZ(), change.after());
@@ -872,6 +882,10 @@ public class Level0Instability {
                 : Level0Constants.BOTTOM_CAP_Y;
         int yTop = regions.stream().mapToInt(region -> Math.max(region.oldTopY(), region.newTopY()))
                 .max().orElse(Level0Constants.CAP_Y);
+        for (var region : regions) {
+            boolean restoreFullMass = !config.regenSplitMass && (config.regenReset || region.resetRequired());
+            discardSlimes(level, region.boundsForRecarve(restoreFullMass));
+        }
         Level0BlockOps.beginTracking();
         Level0BlockOps.DirtyBox dirty;
         List<DoorWallColumn> backed;
@@ -899,6 +913,10 @@ public class Level0Instability {
             touchLight(level, chunk, yBot, yTop);
         }
         scheduleFollowupRelightDirty(level, List.of(cp.toLong()), yBot, yTop);
+    }
+
+    private static void discardSlimes(ServerLevel level, AABB bounds) {
+        level.getEntitiesOfClass(YellowSlime.class, bounds).forEach(YellowSlime::discardForRegeneration);
     }
 
     private static List<DoorWallColumn> paintSlice(ServerLevel level, ChunkAccess chunk, long seed, String style,

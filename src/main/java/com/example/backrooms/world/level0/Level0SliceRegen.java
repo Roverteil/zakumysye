@@ -5,6 +5,7 @@ import com.example.backrooms.world.gen.level0.Level0PrefabSlices.Owner;
 import com.example.backrooms.world.gen.level0.Level0PrefabSlices.Rect;
 import com.example.backrooms.world.gen.level0.Level0PrefabSliceStamp;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -12,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import static com.example.backrooms.world.gen.level0.Level0Constants.BOTTOM_CAP_Y;
 import static com.example.backrooms.world.gen.level0.Level0Constants.CAP_Y;
 import static com.example.backrooms.world.gen.level0.Level0Constants.CELL;
 import static com.example.backrooms.world.gen.level0.Level0Constants.FLOOR_Y;
@@ -21,6 +23,11 @@ final class Level0SliceRegen {
     record Region(Rect rect, int lowY, int oldTopY, int newTopY, boolean resetRequired) {
         boolean contains(int x, int z) {
             return rect.contains(x, z);
+        }
+
+        AABB boundsForRecarve(boolean restoreFullMass) {
+            int bottom = restoreFullMass ? BOTTOM_CAP_Y : lowY;
+            return new AABB(rect.x0(), bottom, rect.z0(), rect.x1(), Math.max(oldTopY, newTopY) + 1, rect.z1());
         }
     }
 

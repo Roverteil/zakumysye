@@ -90,6 +90,7 @@ tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 // Main-style regression tests use the mapped API without launching Forge or a world.
 def regressionMains = [
         configRegression: 'com.example.backrooms.config.ConfigRegressionMain',
+        yellowSlimeLootRegression: 'com.example.backrooms.config.YellowSlimeLootRegression',
         relightQueueRegression: 'com.example.backrooms.command.RelightWorkQueueTest',
         lampGeometryRegression: 'com.example.backrooms.world.gen.level0.Level0LampGeometryTest',
         lampGridRegression: 'com.example.backrooms.world.gen.level0.Level0LampGridTest',

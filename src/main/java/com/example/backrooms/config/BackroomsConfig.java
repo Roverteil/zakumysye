@@ -114,6 +114,21 @@ public class BackroomsConfig {
         inited = true;
     }
 
+    static Map<String, Object> loadMobSettings(String relativePath) {
+        Path root = FMLPaths.CONFIGDIR.get().resolve(DIR);
+        Path file = root.resolve(relativePath);
+        return Files.notExists(file) ? Map.of() : loadYaml(file, relativePath);
+    }
+
+    static Map<String, Object> bundledMobSettings() {
+        try {
+            return readBundledYaml("mobs.yml");
+        } catch (IOException e) {
+            warn("bundled mobs.yml unreadable: " + e.getMessage());
+            return Map.of();
+        }
+    }
+
     public static boolean isModEnabled() {
         return modEnabled;
     }

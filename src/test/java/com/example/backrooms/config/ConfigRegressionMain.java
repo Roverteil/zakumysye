@@ -49,7 +49,9 @@ public final class ConfigRegressionMain {
                     diagnostics, null, StandardCharsets.UTF_8)) {
                 List<Path> paths;
                 try (var stream = Files.list(config)) {
-                    paths = new ArrayList<>(stream.filter(p -> p.toString().endsWith(".java")).sorted().toList());
+                    // Registry-backed loot is tested with the real mapped game classes.
+                    paths = new ArrayList<>(stream.filter(p -> p.toString().endsWith(".java"))
+                            .filter(p -> !p.getFileName().toString().equals("YellowSlimeSettings.java")).sorted().toList());
                 }
                 paths.add(cases);
                 List<JavaFileObject> units = new ArrayList<>();

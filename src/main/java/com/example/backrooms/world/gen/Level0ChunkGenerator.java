@@ -562,7 +562,7 @@ public class Level0ChunkGenerator extends ChunkGenerator {
 
     @Override
     public void spawnOriginalMobs(WorldGenRegion region) {
-        // No mobs here yet; inhabitants will use a separate spawning system.
+        // Inhabitants spawn during gameplay, not chunk generation.
     }
 
     @Override

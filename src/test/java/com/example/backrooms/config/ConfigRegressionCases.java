@@ -205,6 +205,8 @@ public final class ConfigRegressionCases {
         Map<String, String> expected = Map.of(
                 "main.yml", "131359dbed54566a1543c370bfd06d98e8a42f6515cbc70bf13a46e108f6bdda",
                 "levels/level0/level0.yml", "be0570d9c6eefc7f524009aa27026f7433142488360df53f9b08e798844ac7e3",
+                "mobs.yml", "d5fde138cac909501cc7133b1862611848a6dbece632e4cec4fb7062852a613a",
+                "levels/level0/mobs.yml", "36baefd239997660f741b20327e83031dd79aeb9d3e18edf58cbaf99cfdedbc9",
                 "levels/level0_icyrooms/level0_icyrooms.yml", "9c9f51d5c75d1835b8c45c427e1183432a403a30233df97f81e5b21e6c846d86",
                 "levels/level0/structures.yml", "99a2a270012c6fbee3493a57c8609db7ecb90081bb77a3beb2344181c41a7c45");
         List<String> warnings = new ArrayList<>();
@@ -343,6 +345,9 @@ public final class ConfigRegressionCases {
         Path success = Files.createDirectory(io.resolve("success"));
         Path base = Files.createDirectories(success.resolve("backrooms/levels/level0"));
         Files.createDirectory(base.resolve("structures.yml")); // deterministic read failure, not permissions-dependent
+        Path mobs = base.resolve("mobs.yml");
+        String oldMobs = "# Keep existing level settings\notherMob:\n  enabled: false\n";
+        Files.writeString(mobs, oldMobs, StandardCharsets.UTF_8);
         Path child = Files.createDirectories(success.resolve("backrooms/levels/level0_icyrooms"));
         Files.writeString(child.resolve("structures.yml"), "pillar_room:\n  enabled: false\n", StandardCharsets.UTF_8);
         Path main = success.resolve("backrooms/main.yml");
@@ -353,6 +358,20 @@ public final class ConfigRegressionCases {
         equal(true, inited.get(null), "init retry succeeded");
         check(!BackroomsConfig.isModEnabled(), "existing main.yml preserved");
         equal("modEnabled: false\ndebugLogging: true\n", Files.readString(main), "copyMissing preserves content");
+        Map<String, Object> localMobs = BackroomsConfig.loadMobSettings("levels/level0/mobs.yml");
+        check(!localMobs.containsKey("yellowSlime"), "absent section remains absent for global fallback");
+        equal(false, map(localMobs, "otherMob").get("enabled"), "unrelated mob settings survive");
+        equal(oldMobs, Files.readString(mobs), "reading did not rewrite mobs.yml");
+        Map<String, Object> slimeDefaults = map(BackroomsConfig.bundledMobSettings(), "yellowSlime");
+        check(!map(slimeDefaults, "loot").isEmpty(), "bundled global slime loot exists");
+        equal(false, slimeDefaults.get("disable-global"), "global toggle defaults off");
+        check(!slimeDefaults.containsKey("spawnChance"), "only Level 0 has a spawn chance");
+        Files.delete(child.resolve("mobs.yml"));
+        check(BackroomsConfig.loadMobSettings("levels/level0_icyrooms/mobs.yml").isEmpty(), "missing mob file");
+        Files.writeString(mobs, oldMobs + "yellowSlime:\n  loot:\n", StandardCharsets.UTF_8);
+        Map<String, Object> ownMobs = BackroomsConfig.loadMobSettings("levels/level0/mobs.yml");
+        check(map(map(ownMobs, "yellowSlime"), "loot").isEmpty(), "empty loot disables the fallback");
+        equal(false, map(ownMobs, "otherMob").get("enabled"), "unrelated mob settings survive");
         equal(64, BackroomsConfig.manifestForStyle("backrooms:level0").entries().size(), "unreadable base uses bundled manifest");
         PrefabManifest inherited = BackroomsConfig.manifestForStyle("backrooms:icy_rooms");
         equal(64, inherited.entries().size(), "child inherits fallback base");

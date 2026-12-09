@@ -13,6 +13,7 @@ import com.example.backrooms.world.gen.level0.Level0PrefabSlices.Rect;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.phys.AABB;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -61,7 +62,21 @@ public final class Level0PrefabSlicesTest {
         } finally {
             BackroomsConfig.unbind();
         }
+        slimeCleanupBounds();
         System.out.println("Level0PrefabSlicesTest: PASS");
+    }
+
+    private static void slimeCleanupBounds() {
+        var oldTallPrefab = new Level0SliceRegen.Region(new Rect(-16, 8, -8, 24), 24, 50, 37, true);
+        AABB bounds = oldTallPrefab.boundsForRecarve(false);
+        check(bounds.intersects(-8.1, 50, 8.5, -7.5, 50.5, 9.5), "Hitbox crosses the replaced slice edge");
+        check(!bounds.intersects(-8, 50, 8.5, -7.5, 50.5, 9.5), "Adjacent hitbox is outside the write set");
+        check(!bounds.intersects(-15, 51, 8.5, -14, 52, 9.5), "Space above the old prefab is untouched");
+        check(!bounds.intersects(-15, 0, 8.5, -14, 1, 9.5), "Split mass leaves the deep base intact");
+        check(oldTallPrefab.boundsForRecarve(true).intersects(-15, 0, 8.5, -14, 1, 9.5),
+                "Full base restoration includes the bottom cap");
+        var newTallPrefab = new Level0SliceRegen.Region(new Rect(-16, 8, -8, 24), 30, 37, 50, true);
+        check(newTallPrefab.boundsForRecarve(false).maxY == bounds.maxY, "New tall prefab is also covered");
     }
 
     private static void bumpGuards() {

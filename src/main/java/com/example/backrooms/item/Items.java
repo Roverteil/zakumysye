@@ -1,7 +1,9 @@
 package com.example.backrooms.item;
 
 import com.example.backrooms.Backrooms;
+import com.example.backrooms.entity.ModEntities;
 import net.minecraft.world.item.Item;
+import net.minecraftforge.common.ForgeSpawnEggItem;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -17,6 +19,8 @@ public class Items {
             () -> new Item(new Item.Properties()));
     public static final RegistryObject<Item> RUST_METAL_SCRAP = ITEMS.register("rust_metal_scrap",
             () -> new Item(new Item.Properties()));
+    public static final RegistryObject<Item> YELLOW_SLIME_SPAWN_EGG = ITEMS.register("yellow_slime_spawn_egg",
+            () -> new ForgeSpawnEggItem(ModEntities.YELLOW_SLIME, 0xD4A723, 0xFFF080, new Item.Properties()));
     // CreativeModeTabs assigns tabs through displayItems; 1.20.1 has no .tab().
 
     // Attach the deferred register to the event bus.

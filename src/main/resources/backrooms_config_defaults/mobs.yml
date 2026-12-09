@@ -1,3 +1,44 @@
 # Backrooms global mob settings.
-# Placeholder until mobs are added, along with spawning, limits, and behavior settings.
 # Changes require a game restart.
+yellowSlime:
+  # Blocks new yellow slimes in every dimension except direct spawn egg use (including dispensers).
+  disable-global: false
+  # Used when the current dimension's mobs.yml does not define yellowSlime.loot.
+  # Ordered map with unique labels. Chances are 0..1, conditional on earlier
+  # entries missing. First hit wins; air or no hit means no item.
+  # Use an empty loot: in either file to explicitly give no item.
+  loot:
+    metal_scrap:
+      item: backrooms:rust_metal_scrap
+      chance: 0.20
+    worn_shears:
+      item: minecraft:shears
+      chance: 0.12
+      # Inclusive Damage range, clamped to maxDamage - 1.
+      damage:
+        min: 32
+        max: 180
+    enchanted_pickaxe:
+      item: minecraft:iron_pickaxe
+      chance: 0.10
+      # Pool entries roll independently. Chance defaults to 1; levels are 1..255.
+      enchantments:
+        efficiency:
+          id: minecraft:efficiency
+          chance: 1.0
+          min: 1
+          max: 3
+        unbreaking:
+          id: minecraft:unbreaking
+          chance: 0.35
+          min: 1
+          max: 2
+    colored_potion:
+      item: minecraft:potion
+      chance: 0.05
+      # Quoted, single-line SNBT: standard item tags, not an entire saved ItemStack.
+      # Other examples: {Damage:12} or {display:{color:16766720}} on leather armor.
+      snbt: '{Potion:"minecraft:swiftness",CustomPotionColor:16766720}'
+    empty:
+      item: air
+      chance: 1.0
