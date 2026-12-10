@@ -2,6 +2,7 @@ package com.example.backrooms.block;
 
 import com.example.backrooms.Backrooms;
 import com.example.backrooms.item.Items;
+import com.example.backrooms.item.RealityAnchorBlockItem;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
@@ -98,9 +99,10 @@ public class Blocks {
     public static final RegistryObject<Block> TRAP_LAMP = registerBlock("trap_lamp",
             TrapLampBlock::new);
 
-    // Reality anchor (texture still to be drawn: textures/block/reality_anchor.png).
-    public static final RegistryObject<Block> REALITY_ANCHOR = registerBlock("reality_anchor",
+    public static final RegistryObject<Block> REALITY_ANCHOR = BLOCKS.register("reality_anchor",
             RealityAnchorBlock::new);
+    public static final RegistryObject<Item> REALITY_ANCHOR_ITEM = Items.ITEMS.register("reality_anchor",
+            () -> new RealityAnchorBlockItem(REALITY_ANCHOR.get(), new Item.Properties()));
 
     // Deactivated reality anchor: decorative variant with no light or chunk freezing.
     // Placeholder texture: textures/block/deactivated_reality_anchor.png

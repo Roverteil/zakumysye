@@ -4,6 +4,7 @@ import com.example.backrooms.block.Blocks;
 import com.example.backrooms.block.entity.ModBlockEntities;
 import com.example.backrooms.entity.ModEntities;
 import com.example.backrooms.item.Items;
+import com.example.backrooms.network.BBAnimationNetwork;
 import com.example.backrooms.command.BackroomsCommands;
 import com.example.backrooms.world.BackroomsBeds;
 import com.example.backrooms.world.gen.ModChunkGenerators;
@@ -36,6 +37,7 @@ public class Backrooms
         Sounds.register(modEventBus);
         CreativeModeTabs.register(modEventBus);
         ModChunkGenerators.register(modEventBus);
+        BBAnimationNetwork.register();
 
         // Methods annotated with @SubscribeEvent listen on the game event bus.
         MinecraftForge.EVENT_BUS.register(this);

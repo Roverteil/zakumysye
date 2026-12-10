@@ -1,3 +1,6 @@
 {
-  "parent": "backrooms:block/reality_anchor"
+  "parent": "minecraft:builtin/entity",
+  "textures": {
+    "particle": "minecraft:block/lodestone_side"
+  }
 }
