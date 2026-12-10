@@ -60,6 +60,7 @@ public class CreativeModeTabs {
                     .displayItems((params, output) -> {
                         output.accept(Blocks.SHAFT_MARKER.get());
                         output.accept(Items.YELLOW_SLIME_SPAWN_EGG.get());
+                        output.accept(Items.TEST_BATTERY.get());
                     })
                     .build());
 

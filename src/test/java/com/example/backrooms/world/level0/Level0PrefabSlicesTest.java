@@ -84,10 +84,12 @@ public final class Level0PrefabSlicesTest {
         var missing = new Level0PrefabSlices(SEED, id -> 0,
                 prefab -> !PrefabRooms.shortId(prefab).equals("long_corridor"));
         var data = new Level0SaveData();
-        data.addAnchor(new BlockPos(247, 32, 20271), 0);
         var withdrawn = transition(ready, missing);
         var incoming = transition(missing, ready);
         var absent = transition(missing, missing);
+        data.addAnchor(new BlockPos(247, 32, 20271), 1);
+        check(!Level0Instability.isWriteSetFrozen(data, withdrawn), "No extra halo outside the protected chunks");
+        data.addAnchor(new BlockPos(280, 32, 20271), 0);
         check(Arrays.equals(withdrawn.currentRoom(SEED), FOOTPRINT.bounds()), "Old accepted prefab lost its room");
         check(Arrays.equals(incoming.currentRoom(SEED), new int[]{290, 20259, 306, 20278}),
                 "A rejected old prefab supplied the room bounds");

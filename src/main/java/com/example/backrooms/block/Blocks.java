@@ -105,7 +105,6 @@ public class Blocks {
             () -> new RealityAnchorBlockItem(REALITY_ANCHOR.get(), new Item.Properties()));
 
     // Deactivated reality anchor: decorative variant with no light or chunk freezing.
-    // Placeholder texture: textures/block/deactivated_reality_anchor.png
     public static final RegistryObject<Block> DEACTIVATED_REALITY_ANCHOR = registerBlock("deactivated_reality_anchor",
             DeactivatedRealityAnchorBlock::new);
 

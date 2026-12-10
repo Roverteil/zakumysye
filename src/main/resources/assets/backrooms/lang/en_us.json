@@ -4,6 +4,8 @@
   "item.backrooms.slime_ball_yellow": "Yellow Slimeball",
   "block.backrooms.slime_block_yellow": "Yellow Slime Block",
   "item.backrooms.old_planks": "Old planks",
+  "item.backrooms.test_battery": "Test RF Battery",
+  "item.backrooms.test_battery.charge": "%s / %s RF",
   "item.backrooms.rust_metal_scrap": "Rust metal scrap",
 
   "block.backrooms.yellow_office_ceiling": "Yellow office ceiling",
@@ -43,6 +45,10 @@
 
   "pack.backrooms.description": "Backrooms resources",
   "subtitles.backrooms.buzzing_lamp_ambient": "Lamp hums ominously",
+  "subtitles.backrooms.reality_anchor.switch": "Reality anchor switch clicks",
+  "subtitles.backrooms.reality_anchor.controls_test": "Reality anchor is under heavy load",
+  "subtitles.backrooms.reality_anchor.power_failure": "Reality anchor runs out of energy",
+  "subtitles.backrooms.reality_anchor.operating_loop": "Reality anchor rumbles",
   "sleep.backrooms.no_safe_respawn": "You don't feel safe here. Respawn point not set.",
 
   "commands.backrooms.not_backrooms_dimension": "Not a Backrooms dimension: %s",

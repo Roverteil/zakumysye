@@ -7,6 +7,7 @@ import com.example.backrooms.config.BackroomsConfig;
 import com.example.backrooms.config.LevelConfig;
 import com.example.backrooms.entity.YellowSlime;
 import com.example.backrooms.world.ModDimensions;
+import com.example.backrooms.world.RealityAnchorProtection;
 import com.example.backrooms.world.gen.Level0ChunkGenerator;
 import com.example.backrooms.world.gen.Level0ChunkGenerator.DoorWallColumn;
 import com.example.backrooms.world.gen.Level0ChunkGenerator.DoorWallPlan;
@@ -45,6 +46,7 @@ import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.server.ServerLifecycleHooks;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -429,12 +431,12 @@ public class Level0Instability {
                 com.example.backrooms.config.BackroomsConfig.manifestForDimension(level.dimension()));
         try {
 
-        // Restore missing anchor records if the block entity survived a crash
-        // between placement and save. healChunkEntities removes orphaned
+        // Repair the active anchor index if the block entity and index were saved
+        // at different times. healChunkEntities removes orphaned
         // anchor records and stale lamp block entities.
         for (BlockEntity be : chunk.getBlockEntities().values()) {
             if (be instanceof RealityAnchorBlockEntity anchor) {
-                data.addAnchor(be.getBlockPos(), anchor.getRadiusChunks());
+                anchor.updateProtection(level);
             }
         }
         healChunkEntities(chunk, data);
@@ -733,7 +735,7 @@ public class Level0Instability {
         for (var entry : changes.entrySet()) {
             BlockPos pos = Level0DependencyPatch.position(cp, entry.getKey());
             if (!chunk.getBlockState(pos).equals(entry.getValue().before())) continue;
-            if (isWriteSetFrozen(data, bounds)) return true;
+            if (isWriteSetFrozen(level, data, bounds)) return true;
             for (Player player : level.players()) {
                 if (!player.isSpectator()
                         && player.getBoundingBox().intersects(pos.getX(), pos.getY(), pos.getZ(),
@@ -812,7 +814,7 @@ public class Level0Instability {
             for (var edit : repairs) {
                 var column = edit.column();
                 var write = new Rect(column.x(), column.z(), column.x() + 1, column.z() + 1);
-                if (isWriteSetFrozen(data, Level0SliceRegen.bounds(write))) return null;
+                if (isWriteSetFrozen(level, data, Level0SliceRegen.bounds(write))) return null;
                 for (Player player : level.players()) {
                     if (!player.isSpectator() && Level0DoorWallRepair.intersectsTop(column, player.getBoundingBox())) {
                         return null;
@@ -956,7 +958,8 @@ public class Level0Instability {
         for (BlockPos anchorPos : data.anchorsInChunk(cp.x, cp.z)) {
             BlockPos worldPos = anchorPos.immutable();
             boolean blockOk = chunk.getBlockState(worldPos).getBlock() instanceof RealityAnchorBlock;
-            boolean beOk = chunk.getBlockEntity(worldPos) instanceof RealityAnchorBlockEntity;
+            boolean beOk = chunk.getBlockEntity(worldPos) instanceof RealityAnchorBlockEntity anchor
+                    && anchor.isOn(RealityAnchorBlockEntity.ANCHOR);
             if (!blockOk || !beOk) {
                 data.removeAnchor(worldPos);
             }
@@ -1184,7 +1187,7 @@ public class Level0Instability {
      * This is a coarse gate; final safety is checked against the actual writes.
      */
     static boolean isFootprintFree(ServerLevel level, Level0SaveData data, Transition change, int[] roomRect) {
-        if (isWriteSetFrozen(data, change)) {
+        if (isWriteSetFrozen(level, data, change)) {
             return false;
         }
         double playerNear = com.example.backrooms.config.BackroomsConfig
@@ -1207,16 +1210,20 @@ public class Level0Instability {
      * old AND proposed new phase. All footprint guards need dimension bindings.
      */
     static boolean isWriteSetFrozen(Level0SaveData data, Transition change) {
+        return isWriteSetFrozen(null, data, change);
+    }
+
+    static boolean isWriteSetFrozen(@Nullable ServerLevel level, Level0SaveData data, Transition change) {
         int margin = BackroomsConfig.current().regenResetMargin;
         int ccx = change.target().x(), ccz = change.target().z();
         var target = Level0RegenGeometry.resetBounds(ccx, ccz, Level0Constants.CELL, margin,
                 footprint(change.before().accepted(ccx, ccz)), footprint(change.after().accepted(ccx, ccz))).wholeChunks();
-        if (isWriteSetFrozen(data, target)) return true;
+        if (isWriteSetFrozen(level, data, target)) return true;
         var impact = change.impact();
         for (int x = Math.floorDiv(impact.x0(), 16); x <= Math.floorDiv(impact.x1() - 1, 16); x++) {
             for (int z = Math.floorDiv(impact.z0(), 16); z <= Math.floorDiv(impact.z1() - 1, 16); z++) {
                 var rect = Rect.chunk(new ChunkPos(x, z));
-                if (change.changed(rect) && isWriteSetFrozen(data, Level0SliceRegen.bounds(rect))) return true;
+                if (change.changed(rect) && isWriteSetFrozen(level, data, Level0SliceRegen.bounds(rect))) return true;
             }
         }
         return false;
@@ -1227,18 +1234,19 @@ public class Level0Instability {
     }
 
     private static boolean isWriteSetFrozen(Level0SaveData data, Level0RegenGeometry.Bounds bounds) {
-        for (int chx = Math.floorDiv(bounds.x0(), 16); chx <= Math.floorDiv(bounds.x1(), 16); chx++) {
-            for (int chz = Math.floorDiv(bounds.z0(), 16); chz <= Math.floorDiv(bounds.z1(), 16); chz++) {
+        return isWriteSetFrozen(null, data, bounds);
+    }
+
+    private static boolean isWriteSetFrozen(@Nullable ServerLevel level, Level0SaveData data,
+                                            Level0RegenGeometry.Bounds bounds) {
+        int minX = Math.floorDiv(bounds.x0(), 16), maxX = Math.floorDiv(bounds.x1(), 16);
+        int minZ = Math.floorDiv(bounds.z0(), 16), maxZ = Math.floorDiv(bounds.z1(), 16);
+        for (int chx = minX; chx <= maxX; chx++) {
+            for (int chz = minZ; chz <= maxZ; chz++) {
                 if (data.isChunkAnchored(ChunkPos.asLong(chx, chz))) {
+                    if (level != null) RealityAnchorProtection.signalPreventedBump(level, data, minX, minZ, maxX, maxZ);
                     return true;
                 }
-            }
-        }
-        int halo = 32;
-        for (BlockPos anchorPos : data.anchorPositions()) {
-            if (anchorPos.getX() >= bounds.x0() - halo && anchorPos.getX() <= bounds.x1() + halo
-                    && anchorPos.getZ() >= bounds.z0() - halo && anchorPos.getZ() <= bounds.z1() + halo) {
-                return true;
             }
         }
         return false;

@@ -4,6 +4,8 @@
   "item.backrooms.slime_ball_yellow": "Жёлтый сгусток слизи",
   "block.backrooms.slime_block_yellow": "Жёлтый слизневый блок",
   "item.backrooms.old_planks": "Старые доски",
+  "item.backrooms.test_battery": "Тестовая RF-батарейка",
+  "item.backrooms.test_battery.charge": "%s / %s RF",
   "item.backrooms.rust_metal_scrap": "Ржавый металлолом",
 
   "block.backrooms.yellow_office_ceiling": "Жёлтый офисный потолок",
@@ -43,6 +45,10 @@
 
   "pack.backrooms.description": "Ресурсы Закулисья",
   "subtitles.backrooms.buzzing_lamp_ambient": "Лампа зловеще гудит",
+  "subtitles.backrooms.reality_anchor.switch": "Щёлкает тумблер якоря реальности",
+  "subtitles.backrooms.reality_anchor.controls_test": "Якорь под серьёзной нагрузкой",
+  "subtitles.backrooms.reality_anchor.power_failure": "У якоря реальности закончилась энергия",
+  "subtitles.backrooms.reality_anchor.operating_loop": "Гудит якорь реальности",
   "sleep.backrooms.no_safe_respawn": "Вы не чувствуете себя в безопасности здесь. Точка возрождения не установлена.",
 
   "commands.backrooms.not_backrooms_dimension": "Это не измерение Закулисья: %s",

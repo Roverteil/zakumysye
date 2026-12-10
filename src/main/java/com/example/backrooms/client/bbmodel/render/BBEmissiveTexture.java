@@ -21,12 +21,17 @@ record BBEmissiveTexture(byte[] base, byte[] glow) {
             for (int x = 0; x < width; x++) {
                 int alpha = row[x] >>> 24;
                 int rgb = row[x] & 0x00FFFFFF;
-                // Blockbench discards alpha below 0.01; otherwise it uses 1 - alpha for emission.
-                base.setRGB(x, y, (alpha < 3 ? 0 : 0xFF000000) | rgb);
-                glow.setRGB(x, y, ((alpha < 3 ? 0 : 255 - alpha) << 24) | rgb);
+                int baseAlpha = baseAlpha(alpha);
+                base.setRGB(x, y, (baseAlpha << 24) | rgb);
+                glow.setRGB(x, y, ((baseAlpha == 0 ? 0 : 255 - alpha) << 24) | rgb);
             }
         }
         return new BBEmissiveTexture(writePng(base), writePng(glow));
+    }
+
+    static int baseAlpha(int sourceAlpha) {
+        // Blockbench discards alpha below 0.01 before converting the base to opaque.
+        return sourceAlpha < 3 ? 0 : 255;
     }
 
     private static BufferedImage readPng(byte[] png) throws IOException {

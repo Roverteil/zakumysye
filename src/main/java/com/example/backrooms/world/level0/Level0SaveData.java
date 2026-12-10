@@ -151,7 +151,7 @@ public class Level0SaveData extends SavedData {
         ListTag anchorList = tag.getList("Anchors", Tag.TAG_COMPOUND);
         for (int i = 0; i < anchorList.size(); i++) {
             CompoundTag t = anchorList.getCompound(i);
-            // Clamp the radius for old worlds or worlds with edited NBT.
+            if (!t.getBoolean("Active")) continue; // Old entries only recorded placement.
             data.anchors.put(new BlockPos(t.getInt("X"), t.getInt("Y"), t.getInt("Z")),
                     clampAnchorRadius(t.getInt("R")));
         }
@@ -250,6 +250,7 @@ public class Level0SaveData extends SavedData {
             t.putInt("Y", e.getKey().getY());
             t.putInt("Z", e.getKey().getZ());
             t.putInt("R", e.getValue());
+            t.putBoolean("Active", true);
             anchorList.add(t);
         }
         tag.put("Anchors", anchorList);
@@ -548,12 +549,22 @@ public class Level0SaveData extends SavedData {
         return !anchors.isEmpty();
     }
 
-    /**
-     * Snapshot of anchor positions for checking the write bounds plus their halo.
-     * Copying is cheap because there are few anchors.
-     */
+    /** Snapshot of active anchor positions. */
     public synchronized java.util.List<BlockPos> anchorPositions() {
         return new java.util.ArrayList<>(anchors.keySet());
+    }
+
+    public synchronized java.util.List<BlockPos> anchorsIntersecting(int minX, int minZ, int maxX, int maxZ) {
+        if (anchors.isEmpty()) return java.util.List.of();
+        java.util.List<BlockPos> out = new java.util.ArrayList<>();
+        for (Map.Entry<BlockPos, Integer> entry : anchors.entrySet()) {
+            var pos = entry.getKey();
+            int x = pos.getX() >> 4, z = pos.getZ() >> 4, radius = entry.getValue();
+            if (x + radius >= minX && x - radius <= maxX && z + radius >= minZ && z - radius <= maxZ) {
+                out.add(pos);
+            }
+        }
+        return out;
     }
 
     /**

@@ -4,5 +4,25 @@
     "sounds": [
       "backrooms:ambient/buzzing_lamp_ambient"
     ]
+  },
+  "reality_anchor.switch_on": {
+    "subtitle": "subtitles.backrooms.reality_anchor.switch",
+    "sounds": ["backrooms:reality_anchor/switch_on"]
+  },
+  "reality_anchor.switch_off": {
+    "subtitle": "subtitles.backrooms.reality_anchor.switch",
+    "sounds": ["backrooms:reality_anchor/switch_off"]
+  },
+  "reality_anchor.controls_test": {
+    "subtitle": "subtitles.backrooms.reality_anchor.controls_test",
+    "sounds": ["backrooms:reality_anchor/controls_test"]
+  },
+  "reality_anchor.power_failure": {
+    "subtitle": "subtitles.backrooms.reality_anchor.power_failure",
+    "sounds": ["backrooms:reality_anchor/power_failure"]
+  },
+  "reality_anchor.operating_loop": {
+    "subtitle": "subtitles.backrooms.reality_anchor.operating_loop",
+    "sounds": ["backrooms:reality_anchor/operating_loop"]
   }
 }

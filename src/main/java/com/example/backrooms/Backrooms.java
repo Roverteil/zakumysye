@@ -4,6 +4,7 @@ import com.example.backrooms.block.Blocks;
 import com.example.backrooms.block.entity.ModBlockEntities;
 import com.example.backrooms.entity.ModEntities;
 import com.example.backrooms.item.Items;
+import com.example.backrooms.menu.ModMenus;
 import com.example.backrooms.network.BBAnimationNetwork;
 import com.example.backrooms.command.BackroomsCommands;
 import com.example.backrooms.world.BackroomsBeds;
@@ -33,6 +34,7 @@ public class Backrooms
         Items.register(modEventBus);
         Blocks.register(modEventBus);
         ModBlockEntities.register(modEventBus);
+        ModMenus.register(modEventBus);
         ModEntities.register(modEventBus);
         Sounds.register(modEventBus);
         CreativeModeTabs.register(modEventBus);

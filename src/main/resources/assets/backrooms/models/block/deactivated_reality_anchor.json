@@ -1,7 +1,10 @@
 {
-  "_comment": "Documented fallback: author texture backrooms:block/deactivated_reality_anchor is missing; use vanilla cracked_stone_bricks without supplying replacement artwork.",
-  "parent": "minecraft:block/cube_all",
+  "parent": "minecraft:block/block",
+  "loader": "backrooms:folded_anchor",
+  "render_type": "minecraft:cutout",
   "textures": {
-    "all": "minecraft:block/cracked_stone_bricks"
+    "0": "backrooms:bbmodels/ra1_albedo",
+    "1": "backrooms:bbmodels/ra1_blockbench_lights",
+    "particle": "#0"
   }
 }

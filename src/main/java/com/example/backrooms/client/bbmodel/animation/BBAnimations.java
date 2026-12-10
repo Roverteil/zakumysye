@@ -61,6 +61,16 @@ public final class BBAnimations {
             sorted.sort(Comparator.comparingDouble(Event::tick));
             events = List.copyOf(sorted);
         }
+
+        public Vec sample(String bone, Channel channel, double elapsed, Vec fallback) {
+            var channels = tracks.get(bone);
+            if (channels == null) return fallback;
+            var keys = channels.get(channel);
+            if (keys == null) return fallback;
+            double tick = Math.max(0, elapsed);
+            if (loop == Loop.LOOP && length > 0) tick %= length;
+            return AnimationSampling.sample(channel, keys, Math.min(tick, length));
+        }
     }
 
     static void requireDuration(double ticks) {

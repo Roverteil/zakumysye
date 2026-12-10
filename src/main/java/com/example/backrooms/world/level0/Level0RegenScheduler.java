@@ -151,7 +151,7 @@ public class Level0RegenScheduler {
                 return Component.translatable("commands.backrooms.debug.bump.stale", ccx, ccz);
             }
             var change = Level0Instability.transition(level, data, seed, new Owner(ccx, ccz), phase);
-            if (Level0Instability.isWriteSetFrozen(data, change)) {
+            if (Level0Instability.isWriteSetFrozen(level, data, change)) {
                 return Component.translatable("commands.backrooms.debug.bump.frozen", ccx, ccz);
             }
             long now = level.getGameTime();

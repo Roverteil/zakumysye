@@ -53,6 +53,15 @@ public final class Level0SaveDataTest {
         data.setDirty(false);
         data.removeAnchor(new BlockPos(1600, 31, -1600));
         check(!data.isDirty(), "duplicate removal dirty");
+
+        BlockPos active = new BlockPos(-1, 32, -1600);
+        data.addAnchor(active, 1);
+        CompoundTag tag = data.save(new CompoundTag());
+        Level0SaveData reloaded = Level0SaveData.load(tag);
+        check(reloaded.anchorsIntersecting(-2, -101, -2, -101).contains(active), "active diagonal chunk not restored");
+        check(reloaded.anchorsIntersecting(1, -101, 1, -101).isEmpty(), "outside 3x3 coverage");
+        tag.getList("Anchors", 10).getCompound(0).remove("Active");
+        check(!Level0SaveData.load(tag).hasAnchors(), "legacy placement must not enable an anchor");
     }
 
     private static void snapshots() throws Exception {

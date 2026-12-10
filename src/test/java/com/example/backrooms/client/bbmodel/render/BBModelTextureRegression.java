@@ -24,7 +24,8 @@ import java.util.stream.Stream;
 
 public final class BBModelTextureRegression {
     private static final ResourceLocation ANCHOR = new ResourceLocation("backrooms", "bbmodels/reality_anchor.bbmodel");
-    private static final ResourceLocation LIGHTS = new ResourceLocation("backrooms", "bbmodels/ra1_blockbench_lights.png");
+    private static final ResourceLocation ALBEDO = new ResourceLocation("backrooms", "textures/bbmodels/ra1_albedo.png");
+    private static final ResourceLocation LIGHTS = new ResourceLocation("backrooms", "textures/bbmodels/ra1_blockbench_lights.png");
 
     public static void main(String[] args) throws IOException {
         BBModel anchor;
@@ -32,7 +33,9 @@ public final class BBModelTextureRegression {
             anchor = BBModelParser.parse(reader);
         }
         anchorTextures(anchor, ResourceManager.Empty.INSTANCE);
-        anchorTextures(anchor, new LightsResource());
+        var shared = new SharedAnchorTextures();
+        anchorTextures(anchor, shared);
+        assert BBModelResources.prepareModel(shared, ANCHOR, anchor).textures().get(0).id().equals(ALBEDO);
         alphaThreshold();
         ordinaryMask(anchor);
     }
@@ -72,6 +75,9 @@ public final class BBModelTextureRegression {
         assert base.getRGB(1, 0) >>> 24 == 0 && glow.getRGB(1, 0) >>> 24 == 0;
         assert base.getRGB(2, 0) == 0xFF123456 && glow.getRGB(2, 0) == 0xFC123456;
         assert base.getRGB(3, 0) == 0xFF123456 && glow.getRGB(3, 0) >>> 24 == 0;
+        for (int x = 0; x < 4; x++) {
+            assert UnlitBBModelSprite.unlitPixel(source.getRGB(x, 0)) == base.getRGB(x, 0);
+        }
     }
 
     private static void ordinaryMask(BBModel anchor) throws IOException {
@@ -100,10 +106,10 @@ public final class BBModelTextureRegression {
         return stream;
     }
 
-    private record LightsResource() implements ResourceManager {
+    private record SharedAnchorTextures() implements ResourceManager {
         @Override public Set<String> getNamespaces() { return Set.of("backrooms"); }
         @Override public Optional<Resource> getResource(ResourceLocation id) {
-            return LIGHTS.equals(id) ? Optional.of(new Resource(null, () -> asset(id))) : Optional.empty();
+            return ALBEDO.equals(id) || LIGHTS.equals(id) ? Optional.of(new Resource(null, () -> asset(id))) : Optional.empty();
         }
         @Override public List<Resource> getResourceStack(ResourceLocation id) { return getResource(id).stream().toList(); }
         @Override public Map<ResourceLocation, Resource> listResources(String path, Predicate<ResourceLocation> filter) {

@@ -42,7 +42,9 @@ but must not initialize a renderer or load a `.bbmodel` on a dedicated server.
 4. Embed PNGs or reference a PNG relative to the project or explicitly under
    `backrooms:textures/` or `backrooms:bbmodels/`. Local files take precedence
    over embedded data; update both copies when re-exporting an asset that ships
-   both. Absolute paths, traversal, and other namespaces are not loaded. Faces
+   both. A shared texture can go under `textures/bbmodels/` at the matching
+   project-relative path if it also needs to be stitched into the block atlas.
+   Absolute paths, traversal, and other namespaces are not loaded. Faces
    can reference textures by index or ID; per-texture `uv_width`/`uv_height`
    override the project `resolution`.
 
@@ -172,13 +174,18 @@ The packet is transient: use entity data or block entity update tags for
 durable state and `seek` to reconstruct playback for late trackers.
 
 The [Reality Anchor block](src/main/java/com/example/backrooms/block/RealityAnchorBlock.java)
-and [block entity](src/main/java/com/example/backrooms/block/entity/RealityAnchorBlockEntity.java)
-are the reference implementation. Placement plays `deploy`; right-click
-alternates `retract` and `deploy`; at rest `idle_powered` runs, and
-Shift+right-click runs `controls_test` on a higher-priority controller. At idle,
-the gauge indicates the configured anchor radius. Glow follows extension and
-pulses. None of these visual states changes the anchor's chunk-freezing logic
-or the decorative `deactivated_reality_anchor`.
+starts folded. Right-click opens the GUI; the main switch drives `deploy` and `retract`.
+Shift+right-click runs the decorative `controls_test` without changing the controls.
+The client block-entity tick plays `sound` markers from these clips using their
+synced start ticks. Set the marker's effect to a registered sound ID such as
+`backrooms:reality_anchor.switch_on`.
+For `controls_test` levers, `backrooms:reality_anchor.test_switch_N.down`
+and `.up` (N = 1–3) select the click based on the lever's live position.
+
+The decorative `deactivated_reality_anchor` uses the `backrooms:folded_anchor`
+model loader. It bakes the same RA-1 project and textures into a static block
+model at the end of `retract`, with all controls off and no emissive pass.
+It has no block entity or separate mesh to export.
 
 ## Add 3D armor
 

@@ -190,10 +190,9 @@ public final class BBModelResources {
     }
 
     private static TextureSource resolveTexture(ResourceManager manager, ResourceLocation model, Texture texture, int index) {
-        ResourceLocation png = pngLocation(model, texture.path());
-        if (png != null && manager.getResource(png).isPresent()) return new TextureSource(png, null);
-        png = pngLocation(model, texture.name());
-        if (png != null && manager.getResource(png).isPresent()) return new TextureSource(png, null);
+        ResourceLocation png = findTexture(manager, model, texture.path());
+        if (png == null) png = findTexture(manager, model, texture.name());
+        if (png != null) return new TextureSource(png, null);
         if (texture.source() != null) {
             try {
                 byte[] embedded = decodePng(texture.source());
@@ -205,6 +204,17 @@ public final class BBModelResources {
         }
         LOGGER.warn("Missing PNG for model {} texture {}", model, index);
         return TextureSource.MISSING;
+    }
+
+    @Nullable
+    private static ResourceLocation findTexture(ResourceManager manager, ResourceLocation model, @Nullable String reference) {
+        ResourceLocation id = pngLocation(model, reference);
+        if (id == null) return null;
+        if (id.getPath().startsWith(DIRECTORY + "/")) {
+            var shared = new ResourceLocation(id.getNamespace(), "textures/" + id.getPath());
+            if (manager.getResource(shared).isPresent()) return shared;
+        }
+        return manager.getResource(id).isPresent() ? id : null;
     }
 
     private static ResourceLocation runtimeTexture(ResourceLocation model, String name) {

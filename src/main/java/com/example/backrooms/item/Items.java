@@ -22,6 +22,7 @@ public class Items {
             () -> new Item(new Item.Properties()));
     public static final RegistryObject<Item> RUST_METAL_SCRAP = ITEMS.register("rust_metal_scrap",
             () -> new Item(new Item.Properties()));
+    public static final RegistryObject<Item> TEST_BATTERY = ITEMS.register("test_battery", TestBatteryItem::new);
     public static final RegistryObject<Item> SLIME_BALL_YELLOW = ITEMS.register("slime_ball_yellow",
             () -> new Item(new Item.Properties().food(new FoodProperties.Builder()
                     .nutrition(2)

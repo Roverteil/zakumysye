@@ -144,8 +144,8 @@ public final class BBModelRenderer {
         return animator != null || overrides == null ? animator : new BBAnimator();
     }
 
-    private static boolean applyBone(Bone bone, @Nullable BBAnimator animator, @Nullable BoneOverride overrides,
-                                     @Nullable BoneTransform boneTransform, PoseStack poses, Quaternionf rotation) {
+    static boolean applyBone(Bone bone, @Nullable BBAnimator animator, @Nullable BoneOverride overrides,
+                             @Nullable BoneTransform boneTransform, PoseStack poses, Quaternionf rotation) {
         Pose animated = animator == null ? null : animator.pose(bone.name(), overrides);
         if (animated != null && !animated.visible()) return false;
 
