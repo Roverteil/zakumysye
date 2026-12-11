@@ -69,6 +69,7 @@ __pycache__/
 .venv/
 .pytest_cache/
 *.py[cod]
+run.bat
 
 # Upstream changelog bundled with the MDK
 /changelog.txt
