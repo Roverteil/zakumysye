@@ -7,14 +7,23 @@
   "item.backrooms.test_battery": "Test RF Battery",
   "item.backrooms.test_battery.charge": "%s / %s RF",
   "item.backrooms.rust_metal_scrap": "Rust metal scrap",
+  "item.backrooms.rust_metal_scrap_pickaxe": "Rusty scrap pickaxe",
+  "item.backrooms.rust_metal_scrap_axe": "Rusty scrap axe",
+  "item.backrooms.rust_metal_scrap_shovel": "Rusty scrap shovel",
+  "item.backrooms.rust_metal_scrap_hoe": "Rusty scrap hoe",
+  "item.backrooms.rust_metal_scrap_sword": "Rusty scrap sword",
+  "item.backrooms.rust_metal_scrap_helmet": "Rusty scrap helmet",
+  "item.backrooms.rust_metal_scrap_chestplate": "Rusty scrap chestplate",
+  "item.backrooms.rust_metal_scrap_leggings": "Rusty scrap leggings",
+  "item.backrooms.rust_metal_scrap_boots": "Rusty scrap boots",
 
   "block.backrooms.yellow_office_ceiling": "Yellow office ceiling",
   "block.backrooms.yellow_wallpaper": "Yellow wallpaper",
   "block.backrooms.yellow_wallpaper_decorative": "Decorative yellow wallpaper",
   "block.backrooms.charred_wallpaper": "Charred wallpaper",
 
-  "block.backrooms.buzzing_lamp": "Buzzing lamp",
-  "block.backrooms.steady_buzzing_lamp": "Steady buzzing lamp",
+  "block.backrooms.buzzing_lamp": "Flickering buzzing lamp",
+  "block.backrooms.steady_buzzing_lamp": "Buzzing lamp",
   "block.backrooms.buzzing_lamp_broken": "Broken buzzing lamp",
   "block.backrooms.trap_lamp": "Trap lamp",
   "block.backrooms.reality_anchor": "Reality anchor",
@@ -41,6 +50,7 @@
 
   "itemGroup.backrooms_blocks_tab": "Backrooms - Blocks",
   "itemGroup.backrooms_materials_tab": "Backrooms - Materials",
+  "itemGroup.backrooms_equipment_tab": "Backrooms - Equipment",
   "itemGroup.backrooms_utility_tab": "Backrooms - Utility",
 
   "pack.backrooms.description": "Backrooms resources",

@@ -52,6 +52,23 @@ public class CreativeModeTabs {
                     })
                     .build());
 
+    public static final RegistryObject<CreativeModeTab> BACKROOMS_EQUIPMENT_TAB = CREATIVE_MODE_TABS.register("backrooms_equipment_tab",
+            () -> CreativeModeTab.builder()
+                    .title(Component.translatable("itemGroup.backrooms_equipment_tab"))
+                    .icon(() -> new ItemStack(Items.RUST_METAL_SCRAP_PICKAXE.get()))
+                    .displayItems((params, output) -> {
+                        output.accept(Items.RUST_METAL_SCRAP_SWORD.get());
+                        output.accept(Items.RUST_METAL_SCRAP_PICKAXE.get());
+                        output.accept(Items.RUST_METAL_SCRAP_AXE.get());
+                        output.accept(Items.RUST_METAL_SCRAP_SHOVEL.get());
+                        output.accept(Items.RUST_METAL_SCRAP_HOE.get());
+                        output.accept(Items.RUST_METAL_SCRAP_HELMET.get());
+                        output.accept(Items.RUST_METAL_SCRAP_CHESTPLATE.get());
+                        output.accept(Items.RUST_METAL_SCRAP_LEGGINGS.get());
+                        output.accept(Items.RUST_METAL_SCRAP_BOOTS.get());
+                    })
+                    .build());
+
     // Backrooms utility tab: builder markers and tools unavailable in survival.
     public static final RegistryObject<CreativeModeTab> BACKROOMS_UTILITY_TAB = CREATIVE_MODE_TABS.register("backrooms_utility_tab",
             () -> CreativeModeTab.builder()

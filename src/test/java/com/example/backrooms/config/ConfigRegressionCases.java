@@ -206,7 +206,7 @@ public final class ConfigRegressionCases {
                 "main.yml", "131359dbed54566a1543c370bfd06d98e8a42f6515cbc70bf13a46e108f6bdda",
                 "levels/level0/level0.yml", "be0570d9c6eefc7f524009aa27026f7433142488360df53f9b08e798844ac7e3",
                 "mobs.yml", "d5fde138cac909501cc7133b1862611848a6dbece632e4cec4fb7062852a613a",
-                "levels/level0/mobs.yml", "36baefd239997660f741b20327e83031dd79aeb9d3e18edf58cbaf99cfdedbc9",
+                "levels/level0/mobs.yml", "2c785b90e1b2cbbbd54091954c582d7651f9de29ebb67cdb0362df7fd48852f3",
                 "levels/level0_icyrooms/level0_icyrooms.yml", "9c9f51d5c75d1835b8c45c427e1183432a403a30233df97f81e5b21e6c846d86",
                 "levels/level0/structures.yml", "99a2a270012c6fbee3493a57c8609db7ecb90081bb77a3beb2344181c41a7c45");
         List<String> warnings = new ArrayList<>();

@@ -1,6 +1,170 @@
 # Backrooms Level 0 mob settings.
 yellowSlime:
   # Chance per valid natural spawn attempt (0..1): 0 disables, 0.01 is 1 in 100.
-  spawnChance: 0.01
+  spawnChance: 0.002
   # Optional loot: replaces the table from backrooms/mobs.yml for this dimension.
   # Omit it to use the global table; add an empty loot: to give no item here.
+  loot:
+    empty:
+      item: air
+      chance: 0.1
+    deactivated_reality_anchor:
+      item: backrooms:deactivated_reality_anchor
+      chance: 0.003
+    diamond_block:
+      item: minecraft:diamond_block
+      chance: 0.005
+    anvil:
+      item: minecraft:anvil
+      chance: 0.007
+    grass_block:
+      item: minecraft:grass_block
+      chance: 0.010
+    tnt:
+      item: minecraft:tnt
+      chance: 0.013
+    name_tag:
+      item: minecraft:name_tag
+      chance: 0.016
+    clock:
+      item: minecraft:clock
+      chance: 0.019
+    compass:
+      item: minecraft:compass
+      chance: 0.022
+    leather_helmet:
+      item: minecraft:leather_helmet
+      chance: 0.025
+      damage:
+        min: 0
+        max: 37
+      enchantments:
+        protection:
+          id: minecraft:protection
+          chance: 0.35
+          min: 1
+          max: 1
+        unbreaking:
+          id: minecraft:unbreaking
+          chance: 0.35
+          min: 1
+          max: 1
+      snbt: '{display:{color:12433259}}'
+    leather_chestplate:
+      item: minecraft:leather_chestplate
+      chance: 0.028
+      damage:
+        min: 0
+        max: 53
+      enchantments:
+        protection:
+          id: minecraft:protection
+          chance: 0.35
+          min: 1
+          max: 1
+        unbreaking:
+          id: minecraft:unbreaking
+          chance: 0.35
+          min: 1
+          max: 1
+      snbt: '{display:{color:12433259}}'
+    leather_leggings:
+      item: minecraft:leather_leggings
+      chance: 0.031
+      damage:
+        min: 0
+        max: 50
+      enchantments:
+        protection:
+          id: minecraft:protection
+          chance: 0.35
+          min: 1
+          max: 1
+        unbreaking:
+          id: minecraft:unbreaking
+          chance: 0.35
+          min: 1
+          max: 1
+      snbt: '{display:{color:12433259}}'
+    leather_boots:
+      item: minecraft:leather_boots
+      chance: 0.034
+      damage:
+        min: 0
+        max: 43
+      enchantments:
+        protection:
+          id: minecraft:protection
+          chance: 0.35
+          min: 1
+          max: 1
+        unbreaking:
+          id: minecraft:unbreaking
+          chance: 0.35
+          min: 1
+          max: 1
+      snbt: '{display:{color:12433259}}'
+    skeleton_skull:
+      item: minecraft:skeleton_skull
+      chance: 0.038
+    spyglass:
+      item: minecraft:spyglass
+      chance: 0.042
+    iron_pickaxe:
+      item: minecraft:iron_pickaxe
+      chance: 0.047
+      damage:
+        min: 0
+        max: 167
+    iron_axe:
+      item: minecraft:iron_axe
+      chance: 0.052
+      damage:
+        min: 0
+        max: 87
+    shears:
+      item: minecraft:shears
+      chance: 0.056
+      damage:
+        min: 0
+        max: 180
+    flint_and_steel:
+      item: minecraft:flint_and_steel
+      chance: 0.060
+      damage:
+        min: 0
+        max: 43
+    lantern:
+      item: minecraft:lantern
+      chance: 0.065
+    golden_apple:
+      item: minecraft:golden_apple
+      chance: 0.073
+    cake:
+      item: minecraft:cake
+      chance: 0.083
+    chorus_fruit:
+      item: minecraft:chorus_fruit
+      chance: 0.095
+    poisonous_potato:
+      item: minecraft:poisonous_potato
+      chance: 0.110
+    healing_potion:
+      item: minecraft:potion
+      chance: 0.130
+      snbt: '{Potion:"minecraft:healing"}'
+    cooked_beef:
+      item: minecraft:cooked_beef
+      chance: 0.155
+    cooked_chicken:
+      item: minecraft:cooked_chicken
+      chance: 0.190
+    bread:
+      item: minecraft:bread
+      chance: 0.245
+    cooked_porkchop:
+      item: minecraft:cooked_porkchop
+      chance: 0.360
+    metal_scrap:
+      item: backrooms:rust_metal_scrap
+      chance: 1.0

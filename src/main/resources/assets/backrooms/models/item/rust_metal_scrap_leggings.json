@@ -1,0 +1,4 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": { "layer0": "backrooms:item/rust_metal_scrap_leggings" }
+}

@@ -1,0 +1,24 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_rust_metal_scrap": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": { "items": [{ "items": ["backrooms:rust_metal_scrap"] }] }
+    }
+  },
+  "requirements": [["has_rust_metal_scrap"]],
+  "rewards": {
+    "recipes": [
+      "backrooms:rust_metal_scrap_axe",
+      "backrooms:rust_metal_scrap_hoe",
+      "backrooms:rust_metal_scrap_pickaxe",
+      "backrooms:rust_metal_scrap_shovel",
+      "backrooms:rust_metal_scrap_sword",
+      "backrooms:rust_metal_scrap_helmet",
+      "backrooms:rust_metal_scrap_chestplate",
+      "backrooms:rust_metal_scrap_leggings",
+      "backrooms:rust_metal_scrap_boots"
+    ]
+  },
+  "sends_telemetry_event": false
+}

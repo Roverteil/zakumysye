@@ -1,0 +1,4 @@
+{
+  "parent": "minecraft:item/handheld",
+  "textures": { "layer0": "backrooms:item/rust_metal_scrap_shovel" }
+}

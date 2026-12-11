@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "#": { "item": "backrooms:rust_metal_scrap" }
+  },
+  "pattern": ["# #", "# #"],
+  "result": { "item": "backrooms:rust_metal_scrap_boots" }
+}

@@ -7,14 +7,23 @@
   "item.backrooms.test_battery": "Тестовая RF-батарейка",
   "item.backrooms.test_battery.charge": "%s / %s RF",
   "item.backrooms.rust_metal_scrap": "Ржавый металлолом",
+  "item.backrooms.rust_metal_scrap_pickaxe": "Кирка из ржавого металлолома",
+  "item.backrooms.rust_metal_scrap_axe": "Топор из ржавого металлолома",
+  "item.backrooms.rust_metal_scrap_shovel": "Лопата из ржавого металлолома",
+  "item.backrooms.rust_metal_scrap_hoe": "Мотыга из ржавого металлолома",
+  "item.backrooms.rust_metal_scrap_sword": "Меч из ржавого металлолома",
+  "item.backrooms.rust_metal_scrap_helmet": "Шлем из ржавого металлолома",
+  "item.backrooms.rust_metal_scrap_chestplate": "Нагрудник из ржавого металлолома",
+  "item.backrooms.rust_metal_scrap_leggings": "Поножи из ржавого металлолома",
+  "item.backrooms.rust_metal_scrap_boots": "Ботинки из ржавого металлолома",
 
   "block.backrooms.yellow_office_ceiling": "Жёлтый офисный потолок",
   "block.backrooms.yellow_wallpaper": "Жёлтые обои",
   "block.backrooms.yellow_wallpaper_decorative": "Декоративные жёлтые обои",
   "block.backrooms.charred_wallpaper": "Обгоревшие обои",
 
-  "block.backrooms.buzzing_lamp": "Гудящая лампа",
-  "block.backrooms.steady_buzzing_lamp": "Стабильная гудящая лампа",
+  "block.backrooms.buzzing_lamp": "Мигающая гудящая лампа",
+  "block.backrooms.steady_buzzing_lamp": "Гудящая лампа",
   "block.backrooms.buzzing_lamp_broken": "Сломанная гудящая лампа",
   "block.backrooms.trap_lamp": "Лампа-ловушка",
   "block.backrooms.reality_anchor": "Якорь реальности",
@@ -41,6 +50,7 @@
 
   "itemGroup.backrooms_blocks_tab": "Закулисье - блоки",
   "itemGroup.backrooms_materials_tab": "Закулисье - материалы",
+  "itemGroup.backrooms_equipment_tab": "Закулисье - снаряжение",
   "itemGroup.backrooms_utility_tab": "Закулисье - служебное",
 
   "pack.backrooms.description": "Ресурсы Закулисья",

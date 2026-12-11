@@ -11,29 +11,9 @@
       ],
       "conditions": [
         {
-          "condition": "minecraft:match_tool",
-          "predicate": {
-            "enchantments": [
-              {
-                "enchantment": "minecraft:silk_touch",
-                "levels": {
-                  "min": 1
-                }
-              }
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "rolls": 1,
-      "entries": [
-        {
-          "type": "minecraft:item",
-          "name": "backrooms:rust_metal_scrap"
-        }
-      ],
-      "conditions": [
+          "condition": "forge:can_tool_perform_action",
+          "action": "pickaxe_dig"
+        },
         {
           "condition": "minecraft:survives_explosion"
         }
